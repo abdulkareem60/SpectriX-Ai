@@ -207,13 +207,30 @@ def score(entries: list[dict], tracks: list[list[TrackedPerson]], truth: dict, w
             f = int(f)
             if f >= len(tracks):
                 continue
-            while tracks[f] is None:  # with a frame stride, use the last processed frame
+
+            while f >= 0 and tracks[f] is None:
                 f -= 1
-            cands = [(np.hypot(*(np.array(_feet(t.box, width, height, anchor)) - (x, y))), t.track_id) for t in tracks[f]]
+
+            if f < 0:
+                lost += 1
+                continue
+
+            cands = [
+                (
+                    np.hypot(
+                        *(np.array(_feet(t.box, width, height, anchor)) - (x, y))
+                    ),
+                    t.track_id,
+                )
+                for t in tracks[f]
+            ]
+
             cands = [c for c in cands if c[0] <= max_px]
+
             if not cands:
                 lost += 1
                 continue
+
             tid = min(cands)[1]
             if chain and chain[-1] != tid:
                 switches += 1
