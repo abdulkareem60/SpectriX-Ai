@@ -10,6 +10,7 @@
 | [Requirements](docs/requirements.md) | The 12 features: behaviour, acceptance criteria, current status |
 | [Architecture](docs/architecture.md) | Components, data flow, contracts, auth, failure handling |
 | [Accuracy evaluation](docs/accuracy-evaluation.md) | How detection and alert accuracy is labelled, measured and recorded |
+| [Shared staging](docs/staging.md) | One website link and one shared test login for the team, on free plans (Render, Vercel, Firebase Spark) |
 | [Contributing](CONTRIBUTING.md) | Team branches, PR and review workflow, definition of done |
 
 | Path | Contents |
