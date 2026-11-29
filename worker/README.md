@@ -181,6 +181,10 @@ zone_poll_seconds = 10
 
 Save zones with `PUT /v1/cameras/{camera_id}/zones/{zone_id}` (supervisor or admin; see [contracts/README.md](../contracts/README.md#zone-endpoints)). The event payload is unchanged; recording the zone version on incidents is a planned contract change.
 
+### Shared staging
+
+To run a worker against the team's shared staging API instead of your own, copy `config/staging.example.toml` to `runtime/staging.toml` and set `NIGAHSENSE_API_URL`, your own `NIGAHSENSE_WORKER_KEY` and `NIGAHSENSE_REQUEST_TIMEOUT_SECONDS=70` in `worker/.env`. It uses camera `cam-staging` and `zones_source = "api"`. **Save the starter zone first** (`backend/scripts/put_staging_zone.py`): a worker that starts with no zones saved never alerts, and with the default 10 s timeout it can fail to load zones while the free API host is waking up. The full steps are in [docs/staging.md](../docs/staging.md).
+
 ## Alert rule (`[rule]`)
 
 | Setting | Default | Meaning |

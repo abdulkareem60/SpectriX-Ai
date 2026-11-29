@@ -1,0 +1,3 @@
+# The container's start script must keep Unix line endings, or the image fails with "no such file or directory".
+docker-entrypoint.sh text eol=lf
+Dockerfile text eol=lf

@@ -1,0 +1,34 @@
+# SpectriX Ai vision worker: shared STAGING camera (safe to commit: no secrets).
+# Copy to worker/runtime/staging.toml (runtime/ is Git-ignored) and run:
+#   .venv\Scripts\python -m nigah_worker --config runtime\staging.toml
+# Secrets and addresses go in worker/.env, never here:
+#   NIGAHSENSE_API_URL=https://<your-api>.onrender.com
+#   NIGAHSENSE_WORKER_KEY=<your own worker key, one of the API's WORKER_API_KEYS>
+#   NIGAHSENSE_REQUEST_TIMEOUT_SECONDS=70   # lets the first zone request wait out a Render Free cold start
+#
+# Zones come from the API (saved with backend/scripts/put_staging_zone.py), so there is no [[zones]] block.
+# Save the starter zone BEFORE starting the worker: with no zones saved it starts but never alerts.
+
+[camera]
+id = "cam-staging"               # must equal NEXT_PUBLIC_PREVIEW_CAMERA_ID on the website. One worker per camera ID.
+name = "Staging camera"
+zones_source = "api"
+zone_poll_seconds = 60           # how often to look for a changed zone. Each check reads Firestore: keep it high on the free plan.
+
+[source]
+type = "webcam"                  # or "rtsp" for a phone/network camera (see worker/README.md)
+device_index = 0
+
+[rule]
+anchor = "center"                # a laptop webcam rarely sees feet; use the middle of the person's box
+
+[preview]
+enabled = true                   # the website's "Camera preview" tile shows this
+interval_seconds = 1.0
+max_width = 640
+jpeg_quality = 70
+
+[output]
+event_log = "runtime/staging-events.jsonl"
+outbox = "runtime/staging-outbox.jsonl"
+zones_cache = "runtime/staging-zones-cache.json"
