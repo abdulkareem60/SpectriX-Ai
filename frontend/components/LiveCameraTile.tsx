@@ -5,8 +5,8 @@ import { AlertCircle, Loader, LogIn, Radio } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import CameraPreviewCard from "./CameraPreviewCard";
 import { ApiError, fetchLiveVideo } from "@/lib/api";
-import { type DetectionFrame, type LiveStream, measureLog, nowMs, pushBounded } from "@/lib/live";
-import { DEFAULT_OVERLAY, boxesAt, type TimedDetections } from "@/lib/overlay";
+import { type ActiveZone, type DetectionFrame, type LiveStream, measureLog, nowMs, pushBounded } from "@/lib/live";
+import { DEFAULT_OVERLAY, boxesAt, insertDetections, type TimedDetections } from "@/lib/overlay";
 
 /**
  * Live camera tile: the camera's video over WebRTC (WHEP) straight from the relay, with the worker's person
@@ -34,6 +34,7 @@ type Phase =
   | { kind: "error"; message: string };
 
 const KEEP_DETECTIONS_MS = 6000;
+const ZONE_VISIBLE_MS = 10_000; // zones are drawn only while the worker reports them, so a stopped worker never looks active
 const FREEZE_RECONNECT_MS = 4000;
 const ALIGN_MARGIN_MS = 120;
 const MAX_ALIGN_DELAY_MS = 2500;
@@ -104,6 +105,7 @@ export default function LiveCameraTile({ cameraId, live }: { cameraId: string; l
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const detectionsRef = useRef<TimedDetections[]>([]);
+  const zonesRef = useRef<{ zones: ActiveZone[]; at: number }>({ zones: [], at: 0 });
   const detectionDelayRef = useRef<number[]>([]); // ms from worker receive to arrival here, recent frames
   const lastFrameAtRef = useRef(0);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
@@ -141,9 +143,10 @@ export default function LiveCameraTile({ cameraId, live }: { cameraId: string; l
       const t = Date.parse(d.captured_at);
       if (!Number.isFinite(t)) return;
       const list = detectionsRef.current;
-      if (list.length && t < list[list.length - 1].t) list.length = 0; // worker restarted or clock jumped
-      list.push({ t, people: d.people });
-      while (list.length && list[0].t < t - KEEP_DETECTIONS_MS) list.shift();
+      insertDetections(list, { t, people: d.people });
+      const newest = list[list.length - 1].t;
+      while (list[0].t < newest - KEEP_DETECTIONS_MS) list.shift();
+      if (t === newest) zonesRef.current = { zones: d.zones ?? [], at: receivedAt };
       const delays = detectionDelayRef.current;
       delays.push(receivedAt - t);
       if (delays.length > 50) delays.shift();
@@ -258,6 +261,25 @@ export default function LiveCameraTile({ cameraId, live }: { cameraId: string; l
       const scale = Math.min(w / vw, h / vh);
       const ox = (w - vw * scale) / 2;
       const oy = (h - vh * scale) / 2;
+      const { zones, at } = zonesRef.current;
+      if (nowMs() - at < ZONE_VISIBLE_MS) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ef4444";
+        ctx.font = "bold 11px ui-sans-serif, system-ui";
+        ctx.setLineDash([6, 4]);
+        for (const z of zones) {
+          const pts = z.points.map(([x, y]) => [ox + x * vw * scale, oy + y * vh * scale] as const);
+          ctx.beginPath();
+          pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+          ctx.closePath();
+          ctx.fillStyle = "rgba(239, 68, 68, 0.12)";
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fca5a5";
+          ctx.fillText(z.name || z.id, Math.min(...pts.map((p) => p[0])) + 6, Math.min(...pts.map((p) => p[1])) + 16);
+        }
+        ctx.setLineDash([]);
+      }
       ctx.lineWidth = 2;
       ctx.font = "11px ui-sans-serif, system-ui";
       for (const b of boxes) {

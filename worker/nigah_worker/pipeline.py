@@ -129,7 +129,7 @@ def run_pipeline(
                     evidence.submit(camera_id, event["event_id"], snapshot, frame.captured_at)
             if detections is not None:
                 inside = {p.track_id for p in people if any(rule.is_inside(p.track_id, z.id) for z in rule.zones)}
-                detections.submit(detection_payload(frame.index, frame.captured_at, datetime.now(UTC), w, h, people, inside))
+                detections.submit(detection_payload(frame.index, frame.captured_at, datetime.now(UTC), w, h, people, inside, rule.zones))
 
             # Events are already handed to the publisher above, so the preview never delays an alert.
             preview_due = preview is not None and preview.due()

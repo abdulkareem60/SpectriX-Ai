@@ -41,6 +41,17 @@ function lerpBox(a: DetectedPerson["box"], b: DetectedPerson["box"], k: number):
   return [0, 1, 2, 3].map((i) => clamp01(a[i] + (b[i] - a[i]) * k)) as DrawnBox["box"];
 }
 
+/**
+ * Add an analysed frame, keeping the list sorted by time: the worker's sends overlap, so frames can arrive slightly
+ * out of order. A frame more than `resetMs` older than the newest means the clock jumped: start again.
+ */
+export function insertDetections(frames: TimedDetections[], item: TimedDetections, resetMs = 3000): void {
+  if (frames.length && item.t < frames[frames.length - 1].t - resetMs) frames.length = 0;
+  const i = lastAtOrBefore(frames, item.t);
+  if (i >= 0 && frames[i].t === item.t) frames[i] = item;
+  else frames.splice(i + 1, 0, item);
+}
+
 /** Index of the last entry with t <= time, or -1. `frames` is sorted by t. */
 function lastAtOrBefore(frames: TimedDetections[], time: number): number {
   let lo = 0;

@@ -1,8 +1,8 @@
 """Live outputs that must never slow detection or alerts:
 
 * DetectionPublisher - sends the people found in every analysed frame to the API, which relays them to dashboards
-  that draw boxes over the live video. Newest only: if a send is still running when the next frame is analysed,
-  the older frame is dropped, so a slow API never builds a backlog.
+  that draw boxes over the live video. A few sends may overlap, so a distant API (0.3 s per reply) still gets
+  every frame; when all are busy the older waiting frame is dropped, so a slow API never builds a backlog.
 * EvidenceUploader - uploads the analysed frame that triggered an alert (zone and boxes drawn in) as the alert's
   snapshot. The event itself is published first and carries the snapshot's address; the upload follows on this
   thread with a few retries, and a local copy is kept.
@@ -12,6 +12,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ import numpy as np
 from .detection import TrackedPerson
 from .events import utc_rfc3339
 from .preview import encode_preview
+from .zones import Zone
 
 log = logging.getLogger("nigah_worker.live")
 
@@ -30,7 +32,7 @@ FAILURE_LOG_EVERY_SECONDS = 30.0
 
 
 def detection_payload(frame_index: int, captured_at: datetime, analysed_at: datetime, width: int, height: int,
-                      people: list[TrackedPerson], inside: set[int]) -> dict[str, Any]:
+                      people: list[TrackedPerson], inside: set[int], zones: Sequence[Zone] = ()) -> dict[str, Any]:
     """contracts: backend schemas/live.py DetectionFrame. Boxes are normalised to 0..1 so any video size can use them."""
     def norm(v: float, size: int) -> float:
         return round(min(max(v / size, 0.0), 1.0), 5)
@@ -45,6 +47,7 @@ def detection_payload(frame_index: int, captured_at: datetime, analysed_at: date
                     "box": [norm(p.box[0], width), norm(p.box[1], height), norm(p.box[2], width), norm(p.box[3], height)],
                     "score": round(min(max(p.score, 0.0), 1.0), 4),
                     "in_zone": p.track_id in inside} for p in people],
+        "zones": [{"id": z.id, "name": z.name, "points": [[x, y] for x, y in z.points]} for z in zones],
     }
 
 
@@ -64,17 +67,17 @@ class _RateLimitedLog:
 
 class DetectionPublisher:
     def __init__(self, base_url: str, worker_key: str, camera_id: str, timeout: float = 2.0,
-                 transport: httpx.BaseTransport | None = None) -> None:
+                 transport: httpx.BaseTransport | None = None, max_in_flight: int = 6) -> None:
         if not worker_key:
             raise ValueError("NIGAHSENSE_WORKER_KEY is empty; the API will refuse detections without it.")
         self._client = httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout, transport=transport,
                                     headers={"X-Worker-Key": worker_key, "User-Agent": "nigahsense-worker/0.1"})
         self._path = f"/v1/worker/cameras/{camera_id}/detections"
-        self._lock = threading.Lock()
+        self._cond = threading.Condition()
         self._pending: dict[str, Any] | None = None
-        self._wake = threading.Event()
-        self._closing = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._closing = False
+        self._max_in_flight = max_in_flight
+        self._threads: list[threading.Thread] = []
         self._errors = _RateLimitedLog("Sending detections to the API")
         self.sent = 0
         self.dropped = 0
@@ -84,30 +87,33 @@ class DetectionPublisher:
         return self._errors.failed
 
     def submit(self, payload: dict[str, Any]) -> None:
-        with self._lock:
+        with self._cond:
             if self._pending is not None:
                 self.dropped += 1
             self._pending = payload
-        self._wake.set()
+            self._cond.notify()
 
     def start(self) -> None:
-        self._thread = threading.Thread(target=self._run, name="detections-sender", daemon=True)
-        self._thread.start()
+        self._threads = [threading.Thread(target=self._run, name=f"detections-sender-{i}", daemon=True)
+                         for i in range(self._max_in_flight)]
+        for t in self._threads:
+            t.start()
 
     def _run(self) -> None:
-        while not self._closing.is_set():
-            self._wake.wait(timeout=0.5)
-            self._wake.clear()
-            with self._lock:
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._closing or self._pending is not None)
+                if self._closing:
+                    return
                 item, self._pending = self._pending, None
-            if item is not None:
-                self.send_once(item)
+            self.send_once(item)
 
     def send_once(self, payload: dict[str, Any]) -> bool:
         try:
             r = self._client.put(self._path, json=payload)
             if r.status_code == 204:
-                self.sent += 1
+                with self._cond:
+                    self.sent += 1
                 return True
             self._errors.failure(f"HTTP {r.status_code}")
         except httpx.HTTPError as e:
@@ -115,10 +121,12 @@ class DetectionPublisher:
         return False
 
     def close(self, timeout: float = 3.0) -> None:
-        self._closing.set()
-        self._wake.set()
-        if self._thread:
-            self._thread.join(timeout)
+        with self._cond:
+            self._closing = True
+            self._cond.notify_all()
+        deadline = time.monotonic() + timeout
+        for t in self._threads:
+            t.join(max(0.0, deadline - time.monotonic()))
         self._client.close()
 
 

@@ -64,16 +64,19 @@ def test_detections_need_worker_key(client: TestClient) -> None:
     {"people": [{"track_id": -1, "box": [0.1, 0.2, 0.3, 0.9], "score": 0.5}]},
     {"captured_at": "2026-12-11T10:00:00"},  # no offset
     {"surprise": 1},
+    {"zones": [{"id": "z", "points": [[0.5, 0.0], [1.4, 0.0], [1.0, 1.0]]}]},  # zone outside the frame
 ])
 def test_detections_validated(client: TestClient, bad: dict) -> None:
     assert client.put("/v1/worker/cameras/cam-01/detections", json=detection_frame(**bad), headers=WORKER).status_code == 422
 
 
 def test_detections_go_only_to_subscribers_of_that_camera(client: TestClient, hub: LiveHub) -> None:
+    zone = {"id": "zone-1", "name": "Store room", "points": [[0.5, 0.0], [1.0, 0.0], [1.0, 1.0]]}
+
     async def scenario():
         mine = hub.subscribe(frozenset({"cam-01"}))
         other = hub.subscribe(frozenset({"cam-02"}))
-        await asyncio.to_thread(lambda: client.put("/v1/worker/cameras/cam-01/detections", json=detection_frame(), headers=WORKER))
+        await asyncio.to_thread(lambda: client.put("/v1/worker/cameras/cam-01/detections", json=detection_frame(zones=[zone]), headers=WORKER))
         kind, data = await asyncio.wait_for(mine.queue.get(), 2)
         assert other.queue.empty()
         return kind, json.loads(data)
@@ -81,7 +84,7 @@ def test_detections_go_only_to_subscribers_of_that_camera(client: TestClient, hu
     kind, data = asyncio.run(scenario())
     assert kind == "detections"
     assert data["camera_id"] == "cam-01" and data["frame_index"] == 12 and data["people"][0]["in_zone"] is True
-    assert "server_time" in data
+    assert "server_time" in data and data["zones"] == [zone]
 
 
 # ---------------------------------------------------------------- incidents are pushed

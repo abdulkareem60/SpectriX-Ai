@@ -113,6 +113,30 @@ def test_detection_payload_is_normalised() -> None:
     assert p["people"][1]["in_zone"] is False
 
 
+def test_detection_payload_carries_the_zones_in_force() -> None:
+    t = datetime(2026, 12, 11, 10, 0, 0, tzinfo=UTC)
+    p = detection_payload(1, t, t, 640, 480, [], set(), [Zone("z1", "Store room", ((0.5, 0.0), (1.0, 0.0), (1.0, 1.0)))])
+    assert p["zones"] == [{"id": "z1", "name": "Store room", "points": [[0.5, 0.0], [1.0, 0.0], [1.0, 1.0]]}]
+
+
+def test_detection_sends_overlap_when_the_api_is_far_away() -> None:
+    all_in_flight = threading.Barrier(5)  # 4 sends and this test: passes only if the sends really overlap
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        all_in_flight.wait(5)
+        return httpx.Response(204)
+
+    pub = DetectionPublisher("http://api", "key", "cam-01", transport=httpx.MockTransport(handler), max_in_flight=4)
+    pub.start()
+    for i in range(4):
+        pub.submit({"frame_index": i})
+        time.sleep(0.05)
+    all_in_flight.wait(5)
+    time.sleep(0.2)
+    pub.close()
+    assert pub.sent == 4 and pub.dropped == 0
+
+
 def test_detection_publisher_sends_newest_only() -> None:
     got = []
     release = threading.Event()
@@ -122,7 +146,7 @@ def test_detection_publisher_sends_newest_only() -> None:
         got.append(request)
         return httpx.Response(204)
 
-    pub = DetectionPublisher("http://api", "key", "cam-01", transport=httpx.MockTransport(handler))
+    pub = DetectionPublisher("http://api", "key", "cam-01", transport=httpx.MockTransport(handler), max_in_flight=1)
     pub.start()
     pub.submit({"frame_index": 1})
     time.sleep(0.1)  # first send is in flight (blocked)

@@ -17,6 +17,16 @@ class DetectedPerson(BaseModel):
     in_zone: bool = False  # the person's anchor point is inside a restricted zone in this frame
 
 
+class ActiveZone(BaseModel):
+    """A restricted zone the worker applied to this frame, so the dashboard shows what is really enforced."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Annotated[str, Field(min_length=1, max_length=128)]
+    name: Annotated[str, Field(max_length=128)] = ""
+    points: Annotated[list[tuple[Unit, Unit]], Field(min_length=3, max_length=32)]
+
+
 class DetectionFrame(BaseModel):
     """What the worker found in one analysed frame. Sent for every analysed frame; the API only relays it."""
 
@@ -30,6 +40,7 @@ class DetectionFrame(BaseModel):
     width: Annotated[int, Field(ge=1, le=10000)]
     height: Annotated[int, Field(ge=1, le=10000)]
     people: Annotated[list[DetectedPerson], Field(max_length=200)]
+    zones: Annotated[list[ActiveZone], Field(max_length=32)] = []
 
 
 class LiveVideo(BaseModel):

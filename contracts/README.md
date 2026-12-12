@@ -126,7 +126,7 @@ See [`examples/incident.v1.json`](examples/incident.v1.json). Key points for the
 
 - `GET /v1/stream?cameras=a,b` (operator token, Server-Sent Events): `incident` when an event creates or merges an incident (duplicates are not pushed), `detections` for each analysed frame of the listed cameras. Messages sent while disconnected are not replayed: re-read the incident list after reconnecting.
 - `GET /v1/cameras/{id}/live` (operator token): the WebRTC (WHEP) address of the camera's relay, from `CAMERA_LIVE_URLS`; `404 live_not_configured` otherwise. The relay holds the camera address; the browser never sees it.
-- `PUT /v1/worker/cameras/{id}/detections` (worker key): one analysed frame, boxes as fractions of the frame; relayed, not stored.
+- `PUT /v1/worker/cameras/{id}/detections` (worker key): one analysed frame, boxes and the zones in force as fractions of the frame; relayed, not stored. Frames can arrive slightly out of order: sort by `captured_at`.
 
 Errors from every endpoint use one shape:
 

@@ -13,6 +13,13 @@ export interface DetectedPerson {
   in_zone: boolean;
 }
 
+/** A restricted zone the worker is enforcing. Points are fractions of the frame (0..1). */
+export interface ActiveZone {
+  id: string;
+  name: string;
+  points: [number, number][];
+}
+
 /** What the worker found in one analysed frame (relayed by the API as it happens). */
 export interface DetectionFrame {
   camera_id: string;
@@ -22,6 +29,7 @@ export interface DetectionFrame {
   width: number;
   height: number;
   people: DetectedPerson[];
+  zones?: ActiveZone[];
   server_time: string;
 }
 
