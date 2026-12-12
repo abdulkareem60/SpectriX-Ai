@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { AlertTriangle, Bell, Camera } from "lucide-react";
 import CameraCard, { CameraInfo } from "@/components/CameraCard";
-import CameraPreviewCard from "@/components/CameraPreviewCard";
+import EvidenceThumb from "@/components/EvidenceThumb";
 import IncidentsStateMessage from "@/components/IncidentsStateMessage";
+import LiveCameraTile from "@/components/LiveCameraTile";
 import { IncidentStatusBadge } from "@/components/IncidentBadges";
 import StatusBadge from "@/components/StatusBadge";
 import { formatPKT } from "@/lib/api";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
+import { measureLog, nowMs, pushBounded, useLiveStream, useStreamStatus } from "@/lib/live";
 import { useIncidents } from "@/lib/useIncidents";
+import { useEffect } from "react";
 
 // SAMPLE tiles: the API has no camera list or camera status yet. When NEXT_PUBLIC_PREVIEW_CAMERA_ID is set,
 // the first tile is replaced by that camera's real "Camera preview".
@@ -20,15 +23,39 @@ const sampleCameras: CameraInfo[] = [
   { id: "cam-sample-04", name: "Sample camera 4" },
 ];
 
+// Alerts are pushed over the live stream as soon as they are stored; this periodic refresh is only a safety net
+// (and the fallback while the stream is reconnecting).
 const REFRESH_MS = 15_000;
+const REFRESH_WHEN_LIVE_MS = 60_000;
+const LIVE_CAMERAS = PREVIEW_CAMERA_ID ? [PREVIEW_CAMERA_ID] : [];
 const NEW_COUNT_LIMIT = 100; // API maximum page size
 
 const card = "rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5";
 const cardLabel = "text-xs text-slate-500 dark:text-slate-400 font-medium tracking-wide uppercase mb-2";
 
 export default function DashboardPage() {
-  const recent = useIncidents({ limit: 6, refreshMs: REFRESH_MS });
-  const unhandled = useIncidents({ limit: NEW_COUNT_LIMIT, status: "new", refreshMs: REFRESH_MS });
+  const live = useLiveStream(LIVE_CAMERAS);
+  const streamStatus = useStreamStatus(live);
+  const refreshMs = streamStatus === "open" ? REFRESH_WHEN_LIVE_MS : REFRESH_MS;
+  const recent = useIncidents({ limit: 6, refreshMs, live });
+  const unhandled = useIncidents({ limit: NEW_COUNT_LIMIT, status: "new", refreshMs, live });
+
+  // ?measure=1: record when each pushed alert arrived (for the alert-latency check).
+  useEffect(() => {
+    const log = measureLog();
+    if (!live || !log) return;
+    return live.onIncident((p, receivedAt) => {
+      pushBounded(log.incidents, { received: receivedAt, server: Date.parse(p.server_time), occurred: Date.parse(p.incident.occurred_at), outcome: p.outcome, id: p.incident.id });
+    });
+  }, [live]);
+  useEffect(() => {
+    const log = measureLog();
+    if (!log || recent.state.phase !== "ready") return;
+    const shown = nowMs();
+    for (const inc of recent.state.items) {
+      for (const rec of log.incidents) if (rec.id === inc.id && rec.shown === undefined) rec.shown = shown;
+    }
+  }, [recent.state]);
 
   return (
     <div className="p-6 space-y-6 min-h-full bg-slate-50 dark:bg-[#020617]">
@@ -98,7 +125,7 @@ export default function DashboardPage() {
             <h2 className="text-sm font-bold text-slate-800 dark:text-white">Cameras</h2>
             {PREVIEW_CAMERA_ID ? (
               <span className="text-xs text-slate-500">
-                Camera preview refreshes about every second; tiles marked <StatusBadge status="SAMPLE" /> are placeholders
+                Live video with detection boxes; alerts {streamStatus === "open" ? "arrive as they happen" : "refresh every 15 s while reconnecting"}; tiles marked <StatusBadge status="SAMPLE" /> are placeholders
               </span>
             ) : (
               <>
@@ -108,7 +135,7 @@ export default function DashboardPage() {
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {PREVIEW_CAMERA_ID && <CameraPreviewCard cameraId={PREVIEW_CAMERA_ID} />}
+            {PREVIEW_CAMERA_ID && <LiveCameraTile cameraId={PREVIEW_CAMERA_ID} live={live} />}
             {(PREVIEW_CAMERA_ID ? sampleCameras.slice(1) : sampleCameras).map((cam) => (
               <CameraCard key={cam.id} camera={cam} />
             ))}
@@ -137,15 +164,18 @@ export default function DashboardPage() {
               ) : (
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800 px-4">
                   {recent.state.items.map((inc) => (
-                    <li key={inc.id} className="py-2.5 text-xs" data-testid="recent-incident">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{inc.camera_id}</span>
-                        <IncidentStatusBadge status={inc.status} />
+                    <li key={inc.id} className="py-2.5 text-xs flex gap-2.5" data-testid="recent-incident">
+                      {inc.evidence[0]?.kind === "snapshot" && <EvidenceThumb uri={inc.evidence[0].uri} className="w-16 h-12 shrink-0" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{inc.camera_id}</span>
+                          <IncidentStatusBadge status={inc.status} />
+                        </div>
+                        <p className="text-slate-500 mt-0.5 truncate">
+                          Zone {inc.zone_id} · score {inc.detection_score.toFixed(2)}
+                        </p>
+                        <p className="text-slate-400 text-[10px] font-mono mt-0.5">{formatPKT(inc.occurred_at)}</p>
                       </div>
-                      <p className="text-slate-500 mt-0.5 truncate">
-                        Zone {inc.zone_id} · score {inc.detection_score.toFixed(2)}
-                      </p>
-                      <p className="text-slate-400 text-[10px] font-mono mt-0.5">{formatPKT(inc.occurred_at)}</p>
                     </li>
                   ))}
                 </ul>

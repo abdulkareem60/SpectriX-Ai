@@ -29,7 +29,7 @@ Only `restricted_zone_entry` exists in v1. All fields except `evidence` are requ
 | `detection_score` | number 0–1 | Detector confidence, not system accuracy |
 | `evidence` | object or null, optional | `{ "kind": "snapshot" \| "clip", "uri": "...", "captured_at"?: "..." }` |
 
-**Evidence is a reference, never bytes.** Upload the snapshot or clip to media storage first, then send its location (`gs://`, `s3://`, `https://` or a relative `evidence/...` path). `data:` URIs are rejected.
+**Evidence is a reference, never bytes.** Send its location (`gs://`, `s3://`, `https://` or a relative `evidence/...` path). `data:` URIs are rejected. The worker sends the event first, so the alert is not held up, and uploads the snapshot right after with `PUT /v1/worker/evidence/{camera_id}/{event_id}.jpg` (JPEG, at most 512 KB, write-once). Until that upload lands, `GET /v1/evidence/...` answers `404`; the dashboard retries for a few seconds.
 
 ### How duplicates are handled
 
@@ -120,7 +120,13 @@ See [`examples/incident.v1.json`](examples/incident.v1.json). Key points for the
 - `status` is the lifecycle: `new` → `acknowledged` (resolution comes in a later increment).
 - `review_outcome` is separate from status and is `unreviewed` until review endpoints exist. Show detections as *possible* events until an operator confirms them.
 - All timestamps are UTC (`Z`). Display them in Asia/Karachi (PKT).
-- `evidence[].uri` is a storage reference. The frontend must get a viewable URL from a later evidence endpoint, not read storage directly.
+- `evidence[].uri` is a storage reference. For `evidence/<camera>/<event>.jpg`, fetch `GET /v1/{uri}` with the operator's token; never read storage directly.
+
+## Live updates (dashboard)
+
+- `GET /v1/stream?cameras=a,b` (operator token, Server-Sent Events): `incident` when an event creates or merges an incident (duplicates are not pushed), `detections` for each analysed frame of the listed cameras. Messages sent while disconnected are not replayed: re-read the incident list after reconnecting.
+- `GET /v1/cameras/{id}/live` (operator token): the WebRTC (WHEP) address of the camera's relay, from `CAMERA_LIVE_URLS`; `404 live_not_configured` otherwise. The relay holds the camera address; the browser never sees it.
+- `PUT /v1/worker/cameras/{id}/detections` (worker key): one analysed frame, boxes as fractions of the frame; relayed, not stored.
 
 Errors from every endpoint use one shape:
 

@@ -19,6 +19,8 @@ reconnect_initial_seconds = 1.0  # webcam/rtsp: first wait before reconnecting; 
 reconnect_max_seconds = 30.0     # ... up to this
 max_reconnect_attempts = 0       # 0 = keep trying until stopped
 max_consecutive_read_failures = 25
+latest_frame_only = true         # webcam/rtsp: always analyse the newest frame and skip the rest, so a slow detector
+                                 # never builds a backlog (delay stays flat). Recorded files are always read in order.
 
 [detector]
 model = "models/yolo26s.pt"      # downloaded automatically on first run; never committed. yolo26n.pt is ~2.4x faster but missed half-hidden people (see README)
@@ -58,3 +60,12 @@ enabled = false          # true: send a small JPEG of the analysed frames for th
 interval_seconds = 1.0   # about one frame per second; never slows detection
 max_width = 640
 jpeg_quality = 70
+
+[live]
+send_detections = false  # true: send each analysed frame's person boxes to the API, for the dashboard's live video overlay
+
+[evidence]
+enabled = false          # true: attach a snapshot of the analysed frame (zone and boxes drawn in) to every alert
+max_width = 640
+jpeg_quality = 80
+save_dir = "runtime/evidence"   # local copy of every snapshot; empty to keep none

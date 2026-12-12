@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import type { Incident, IncidentStatus } from "@/types/incident";
 import { ApiError, listIncidents } from "./api";
+import type { LiveStream } from "./live";
 
 export type IncidentsState =
   | { phase: "loading" }
@@ -17,13 +18,15 @@ interface Options {
   status?: IncidentStatus;
   /** Re-fetch the first page this often while the page is open. 0 = never. */
   refreshMs?: number;
+  /** Re-fetch at once when the live stream pushes an incident, and after it (re)connects. */
+  live?: LiveStream | null;
 }
 
 /**
  * Loads incidents for the signed-in operator. A failed request always ends in the "error" phase:
  * stale items are dropped rather than shown as if they were current.
  */
-export function useIncidents({ limit, status, refreshMs = 0 }: Options) {
+export function useIncidents({ limit, status, refreshMs = 0, live = null }: Options) {
   const { state: auth, getToken } = useAuth();
   const [state, setState] = useState<IncidentsState>({ phase: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -61,6 +64,20 @@ export function useIncidents({ limit, status, refreshMs = 0 }: Options) {
     // authKey changes on sign-in/out or a different user; `auth` itself changes on every token refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authKey, load, refreshMs]);
+
+  // Pushed alerts: refresh right away instead of waiting for the next periodic refresh.
+  useEffect(() => {
+    if (!live || auth.status !== "signed-in") return;
+    const offIncident = live.onIncident(() => void load(false));
+    const offStatus = live.onStatus((s) => {
+      if (s === "open") void load(false); // anything pushed while disconnected was not replayed
+    });
+    return () => {
+      offIncident();
+      offStatus();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, authKey, load]);
 
   const loadMore = useCallback(async () => {
     if (state.phase !== "ready" || !state.nextCursor) return;

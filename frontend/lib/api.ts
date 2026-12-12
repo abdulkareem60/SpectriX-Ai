@@ -132,6 +132,26 @@ export async function fetchCameraPreview(token: string, cameraId: string, signal
   };
 }
 
+/** Where to play a camera's live video: GET /v1/cameras/{id}/live. null when none is configured (use the preview). */
+export async function fetchLiveVideo(token: string, cameraId: string, signal?: AbortSignal): Promise<{ url: string } | null> {
+  const res = await send(`/v1/cameras/${encodeURIComponent(cameraId)}/live`, { token, signal });
+  const body: unknown = await res.json().catch(() => undefined);
+  if (res.status === 404 && isErrorBody(body) && body.error.code === "live_not_configured") return null;
+  if (!res.ok) throw errorFrom(res, body);
+  const url = (body as { url?: unknown } | undefined)?.url;
+  if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw new ApiError("bad_response", "The live video address from the API is not valid.");
+  return { url };
+}
+
+/** An alert snapshot by its evidence URI (evidence/<camera>/<event>.jpg). null while it is not uploaded (yet). */
+export async function fetchEvidence(token: string, uri: string, signal?: AbortSignal): Promise<Blob | null> {
+  if (!/^evidence\/[a-z0-9][a-z0-9_-]{0,63}\/[0-9a-f-]{36}\.jpg$/.test(uri)) return null;
+  const res = await send(`/v1/${uri}`, { token, signal, accept: "image/jpeg" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw errorFrom(res, await res.json().catch(() => undefined));
+  return res.blob();
+}
+
 /** Formats a UTC timestamp in Asia/Karachi (PKT). */
 export function formatPKT(utcString: string): string {
   const date = new Date(utcString);

@@ -1,6 +1,7 @@
 """Storage interfaces for incidents and zones. Services depend on these, not on Firestore directly."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
@@ -17,6 +18,24 @@ Mutate = Callable[[Incident], Incident]
 
 class InvalidCursor(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class StoredEvidence:
+    """An alert snapshot (JPEG) and where it came from."""
+
+    camera_id: str
+    image: bytes
+    captured_at: datetime | None  # when the worker received the analysed frame (worker clock)
+    stored_at: datetime
+
+
+class EvidenceRepository(Protocol):
+    def put(self, camera_id: str, event_id: str, item: StoredEvidence) -> bool:
+        """Store once. Returns False (and keeps the stored image) if this event already has one."""
+        ...
+
+    def get(self, camera_id: str, event_id: str) -> StoredEvidence | None: ...
 
 
 class IncidentRepository(Protocol):

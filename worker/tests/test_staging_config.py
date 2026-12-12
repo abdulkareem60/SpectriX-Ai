@@ -15,3 +15,6 @@ def test_staging_example_config_loads_in_api_mode_with_the_staging_camera() -> N
     assert cfg.camera.zone_poll_seconds >= 30  # every check reads Firestore: keep it gentle on the free plan
     assert cfg.preview.enabled is True
     assert cfg.source.type == "webcam"
+    assert cfg.live.send_detections is True
+    assert cfg.evidence.enabled is True
+    assert cfg.detector.backend == "local"  # the paid GPU stays opt-in

@@ -30,7 +30,7 @@ def utc_rfc3339(dt: datetime) -> str:
 
 
 def build_event(entry: ZoneEntry, camera_id: str, session_id: str) -> dict[str, Any]:
-    """One contract-valid event. `evidence` is omitted: media upload is not implemented yet."""
+    """One contract-valid event. The pipeline adds `evidence` (the snapshot's address) when snapshots are enabled."""
     return {
         "schema_version": SCHEMA_VERSION,
         "event_id": str(uuid.uuid4()),

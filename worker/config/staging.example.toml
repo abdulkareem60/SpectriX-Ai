@@ -28,6 +28,21 @@ interval_seconds = 1.0
 max_width = 640
 jpeg_quality = 70
 
+[live]
+send_detections = true           # person boxes for the live video overlay (see docs/live-video.md)
+
+[evidence]
+enabled = true                   # attach the analysed frame to every alert
+
+# Optional: detect on a Modal T4 GPU instead of this laptop. It sends camera frames to Modal and uses Modal credit;
+# the worker stops by itself after remote_max_minutes. Setup: docs/live-video.md.
+# [detector]
+# backend = "modal"
+# remote_max_fps = 15
+# remote_in_flight = 6
+# remote_max_minutes = 15
+# remote_regions = ["ap-southeast"]
+
 [output]
 event_log = "runtime/staging-events.jsonl"
 outbox = "runtime/staging-outbox.jsonl"

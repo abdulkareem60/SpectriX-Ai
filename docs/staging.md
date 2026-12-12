@@ -52,6 +52,7 @@ The API and the website need each other's addresses, so go in this order. Each s
    | `FIREBASE_PROJECT_ID` | the staging project ID |
    | `STORAGE_BACKEND` | `firestore` |
    | `WORKER_API_KEYS` | one generated key per teammate who runs a worker, comma-separated |
+   | `CAMERA_LIVE_URLS` | optional, for live video: `cam-staging=http://127.0.0.1:8889/cam-staging/whep` (see [`live-video.md`](live-video.md)) |
    | `CORS_ORIGINS` | the website address, `https://<project>.vercel.app`, no trailing slash (use `http://localhost:3000` until it exists) |
    | `GCP_SERVICE_ACCOUNT_JSON` | the whole service-account JSON (secret). The container writes it to a private temp file at start and removes it from the environment |
 
@@ -133,4 +134,4 @@ If the website shows an API error right after a quiet period, wait a minute: the
 
 ## Not part of staging yet
 
-A page for drawing zones (zones are saved by the script or the API for now), live video (the tile shows about one picture per second), and automatic deploys.
+A page for drawing zones (zones are saved by the script or the API for now), live video for people on other computers (it plays only on the laptop that runs the camera relay; everyone else gets about one picture per second, see [`live-video.md`](live-video.md)), and automatic API deploys.

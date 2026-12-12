@@ -3,20 +3,31 @@
 Layout:
   incidents/{incident_id}                   incident metadata and evidence references only
   incidents/{incident_id}/events/{event_id} one small record per accepted worker event (for duplicate detection)
+  evidence/{camera_id}__{event_id}          the alert snapshot (JPEG) that an incident's evidence reference points to
 """
 
 import os
 from datetime import datetime
 from typing import Any
 
-from google.api_core.exceptions import NotFound
+from google.api_core.exceptions import AlreadyExists, NotFound
 from google.auth.credentials import AnonymousCredentials
 from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..schemas.incidents import Incident, IncidentFilters
 from ..schemas.zones import ZoneV1
-from .base import ApplyEvent, IngestOutcome, InvalidCursor, Mutate, SaveOutcome, VersionConflict, zone_document, zone_from_document
+from .base import (
+    ApplyEvent,
+    IngestOutcome,
+    InvalidCursor,
+    Mutate,
+    SaveOutcome,
+    StoredEvidence,
+    VersionConflict,
+    zone_document,
+    zone_from_document,
+)
 
 INCIDENTS = "incidents"
 EVENTS = "events"
@@ -107,6 +118,35 @@ class FirestoreIncidentRepository:
     def ping(self) -> None:
         # Cheap read; raises if the database or emulator is unreachable.
         next(iter(self._col.limit(1).stream()), None)
+
+
+# ---------------------------------------------------------------- alert evidence
+EVIDENCE = "evidence"
+
+
+class FirestoreEvidenceRepository:
+    """Alert snapshots, one small document each: evidence/{camera_id}__{event_id} (JPEG bytes + metadata).
+    A 640-px JPEG is well under Firestore's 1 MiB document limit, and Spark (free) projects have no Cloud Storage."""
+
+    def __init__(self, client: firestore.Client) -> None:
+        self._col = client.collection(EVIDENCE)
+
+    def put(self, camera_id: str, event_id: str, item: StoredEvidence) -> bool:
+        try:
+            self._col.document(f"{camera_id}__{event_id}").create({
+                "camera_id": item.camera_id, "event_id": event_id, "image": item.image,
+                "captured_at": item.captured_at, "stored_at": item.stored_at,
+            })
+        except AlreadyExists:
+            return False
+        return True
+
+    def get(self, camera_id: str, event_id: str) -> StoredEvidence | None:
+        snap = self._col.document(f"{camera_id}__{event_id}").get()
+        if not snap.exists:
+            return None
+        d = snap.to_dict() or {}
+        return StoredEvidence(d["camera_id"], bytes(d["image"]), d.get("captured_at"), d["stored_at"])
 
 
 # ---------------------------------------------------------------- zones

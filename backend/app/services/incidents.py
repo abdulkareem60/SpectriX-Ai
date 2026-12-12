@@ -48,6 +48,10 @@ class IncidentService:
         self._clock = clock
 
     def ingest(self, event: VisionEventV1) -> IngestResult:
+        return self.ingest_with_incident(event)[0]
+
+    def ingest_with_incident(self, event: VisionEventV1) -> tuple[IngestResult, Incident]:
+        """Like ingest(), and also returns the stored incident (so it can be pushed to dashboards without a re-read)."""
         now = self._clock()
         occurred = event.occurred_at.astimezone(UTC)
         if occurred > now + self._skew:
@@ -85,7 +89,7 @@ class IncidentService:
             "received_at": now,
         }
         incident, outcome = self._repo.ingest(incident_id, str(event.event_id), record, apply)
-        return IngestResult(incident_id=incident.id, outcome=outcome, received_at=now)
+        return IngestResult(incident_id=incident.id, outcome=outcome, received_at=now), incident
 
     def list(self, filters: IncidentFilters, limit: int, cursor: str | None) -> IncidentList:
         if filters.occurred_from and filters.occurred_to and filters.occurred_from > filters.occurred_to:
