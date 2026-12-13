@@ -22,6 +22,12 @@ ui-debug.log
 
 # Media, footage and model weights never go in Git
 *.mp4
+# Exception: the dashboard's five public clips (MEVA, CC BY 4.0; see CREDITS.md there). Never our own footage.
+!frontend/public/footage/loading-dock.mp4
+!frontend/public/footage/east-corridor.mp4
+!frontend/public/footage/staff-parking.mp4
+!frontend/public/footage/main-lobby.mp4
+!frontend/public/footage/south-entrance.mp4
 *.avi
 *.mkv
 *.pt
