@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import type { Incident, IncidentStatus } from "@/types/incident";
-import { ApiError, listIncidents } from "./api";
+import { type ApiError, listIncidents, toApiError } from "./api";
 import type { LiveStream } from "./live";
 
 export type IncidentsState =
   | { phase: "loading" }
-  | { phase: "config-error"; problems: string[] }
+  | { phase: "config-error" }
   | { phase: "signed-out" }
   | { phase: "error"; error: ApiError }
   | { phase: "ready"; items: Incident[]; nextCursor: string | null; loadedAt: Date };
@@ -41,9 +41,6 @@ export function useIncidents({ limit, status, cameraId, occurredFrom, occurredTo
     [limit, status, cameraId, occurredFrom, occurredTo],
   );
 
-  const toError = (err: unknown): ApiError =>
-    err instanceof ApiError ? err : new ApiError("server", err instanceof Error ? err.message : "Unknown error.");
-
   const load = useCallback(
     async (showSpinner: boolean) => {
       const id = ++requestId.current;
@@ -55,7 +52,7 @@ export function useIncidents({ limit, status, cameraId, occurredFrom, occurredTo
           setState({ phase: "ready", items: page.items, nextCursor: page.next_cursor, loadedAt: new Date() });
         }
       } catch (err) {
-        if (id === requestId.current) setState({ phase: "error", error: toError(err) });
+        if (id === requestId.current) setState({ phase: "error", error: toApiError(err) });
       }
     },
     [getToken, query],
@@ -99,7 +96,7 @@ export function useIncidents({ limit, status, cameraId, occurredFrom, occurredTo
         setState({ phase: "ready", items: [...state.items, ...page.items], nextCursor: page.next_cursor, loadedAt: new Date() });
       }
     } catch (err) {
-      if (id === requestId.current) setState({ phase: "error", error: toError(err) });
+      if (id === requestId.current) setState({ phase: "error", error: toApiError(err) });
     } finally {
       setLoadingMore(false);
     }
@@ -120,7 +117,7 @@ export function useIncidents({ limit, status, cameraId, occurredFrom, occurredTo
   // Auth decides the phase until a signed-in request has been made.
   let view: IncidentsState = state;
   if (auth.status === "loading") view = { phase: "loading" };
-  else if (auth.status === "config-error") view = { phase: "config-error", problems: auth.problems };
+  else if (auth.status === "config-error") view = { phase: "config-error" };
   else if (auth.status === "signed-out") view = { phase: "signed-out" };
 
   return { state: view, reload: () => load(true), loadMore, loadingMore, applyUpdate };

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../AuthProvider";
-import { ApiError, listZones } from "@/lib/api";
+import { listZones, toApiError } from "@/lib/api";
 import type { Zone } from "@/types/zone";
 
 export type ZonesState = { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; zones: Zone[] };
@@ -18,15 +18,7 @@ export function useZones(cameraId: string) {
       setState({ phase: "ready", zones });
       return zones;
     } catch (err) {
-      const missing = err instanceof ApiError && err.status === 404 && !err.code;
-      setState({
-        phase: "error",
-        message: missing
-          ? "This version of the API cannot list zones yet. Deploy the updated backend, then reload."
-          : err instanceof ApiError
-            ? err.message
-            : "Could not load the zones.",
-      });
+      setState({ phase: "error", message: toApiError(err).message });
       return null;
     }
   }, [cameraId, getToken]);

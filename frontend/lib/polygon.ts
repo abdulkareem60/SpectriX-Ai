@@ -21,14 +21,14 @@ export function polygonArea(pts: ZonePoint[]): number {
 /** Why this outline cannot be a zone, in words for the operator; null when it is fine. */
 export function polygonProblem(pts: ZonePoint[]): string | null {
   const n = pts.length;
-  if (n < MIN_POINTS) return `Add at least ${MIN_POINTS} corners.`;
-  if (n > MAX_POINTS) return `A zone can have at most ${MAX_POINTS} corners.`;
+  if (n < MIN_POINTS) return `Add at least ${MIN_POINTS} points.`;
+  if (n > MAX_POINTS) return `A zone can have at most ${MAX_POINTS} points.`;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      if (Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y) < DUPLICATE_TOLERANCE) return `Corners ${i + 1} and ${j + 1} are in the same place.`;
+      if (Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y) < DUPLICATE_TOLERANCE) return `Points ${i + 1} and ${j + 1} are in the same place.`;
     }
   }
-  if (pts.slice(2).every((p) => Math.abs(orient(pts[0], pts[1], p)) <= EPS)) return "All corners lie on one line.";
+  if (pts.slice(2).every((p) => Math.abs(orient(pts[0], pts[1], p)) <= EPS)) return "All points lie on one line.";
   for (let i = 0; i < n; i++) {
     const [a1, a2] = [pts[i], pts[(i + 1) % n]];
     for (let j = i + 1; j < n; j++) {
@@ -36,8 +36,8 @@ export function polygonProblem(pts: ZonePoint[]): string | null {
       const next = j === i + 1;
       if (next || (i === 0 && j === n - 1)) {
         const [shared, p, q] = next ? [a2, a1, b2] : [a1, a2, b1];
-        if (foldsBack(shared, p, q)) return "The outline folds back on itself.";
-      } else if (segmentsTouch(a1, a2, b1, b2)) return "The outline crosses itself. Move a corner so no sides cross.";
+        if (foldsBack(shared, p, q)) return "The boundary folds back on itself. Move a point or undo.";
+      } else if (segmentsTouch(a1, a2, b1, b2)) return "Edges can’t cross. Move a point or undo the last change.";
     }
   }
   if (polygonArea(pts) < MIN_AREA_FRACTION) return "The zone is too small to alert reliably. Make it larger.";

@@ -43,38 +43,21 @@ function useEvidence(uri: string): { url: string | null; missing: boolean } {
   return { url, missing };
 }
 
-export default function EvidenceThumb({ uri, className = "" }: { uri: string; className?: string }) {
-  const { url, missing } = useEvidence(uri);
-  if (url) {
-    return (
-      <a href={url} target="_blank" rel="noreferrer" title="Open the alert snapshot">
-        {/* eslint-disable-next-line @next/next/no-img-element -- authenticated blob URL, not a static asset */}
-        <img src={url} alt="Alert snapshot" className={`rounded object-cover ${className}`} data-testid="evidence-thumb" />
-      </a>
-    );
-  }
-  return (
-    <div className={`flex items-center justify-center rounded bg-ui-control text-center text-[10px] leading-3 text-ui-muted ${className}`}>
-      {missing ? "No snapshot" : "Snapshot…"}
-    </div>
-  );
-}
-
 /** Large snapshot for the incident review. Give it a `key` of the URI so a new incident starts clean. */
 export function EvidenceImage({ uri }: { uri: string | null }) {
   return (
     <div className="relative flex aspect-[640/400] items-center justify-center overflow-hidden rounded-lg bg-ui-control">
-      {uri ? <LoadedEvidence uri={uri} /> : <Unavailable body="This incident has no snapshot." />}
+      {uri ? <LoadedEvidence uri={uri} /> : <Unavailable body="No picture was captured for this incident." />}
     </div>
   );
 }
 
 function LoadedEvidence({ uri }: { uri: string }) {
   const { url, missing } = useEvidence(uri);
-  if (missing) return <Unavailable body="The snapshot could not be retrieved." />;
+  if (missing) return <Unavailable body="The picture for this incident couldn’t be loaded." />;
   if (!url) return <Loader size={24} strokeWidth={1.4} className="animate-spin text-ui-muted" aria-label="Loading snapshot" />;
   return (
-    <a href={url} target="_blank" rel="noreferrer" title="Open the alert snapshot" className="absolute inset-0">
+    <a href={url} target="_blank" rel="noreferrer" title="Open the full picture" className="absolute inset-0">
       {/* eslint-disable-next-line @next/next/no-img-element -- authenticated blob URL, not a static asset */}
       <img src={url} alt="Captured snapshot of this incident" className="h-full w-full object-contain" data-testid="evidence-image" />
     </a>

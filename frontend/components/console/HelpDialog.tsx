@@ -14,6 +14,12 @@ const KEYS: [string, string][] = [
   ["?", "Help and shortcuts"],
   ["Esc", "Close any dialog"],
 ];
+const ZONE_KEYS: [string, string][] = [
+  ["Tab", "Select a point"],
+  ["← ↑ ↓ →", "Move it 1 px; with Shift, 10 px"],
+  ["Delete", "Remove the point"],
+  ["Ctrl Z", "Undo"],
+];
 
 export default function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const enabled = useShortcutsEnabled();
@@ -22,17 +28,8 @@ export default function HelpDialog({ open, onClose }: { open: boolean; onClose: 
       <div className="relative p-5">
         <CloseButton onClick={onClose} />
         <h2 className="pr-14 text-[21px] font-semibold leading-[30px]">Help &amp; shortcuts</h2>
-        <h3 className="mt-4 text-xs font-semibold text-ui-muted">Keyboard, on the Incidents page</h3>
-        <dl className="mt-2 grid grid-cols-[64px_1fr] gap-y-2 text-xs">
-          {KEYS.map(([key, what]) => (
-            <div key={key} className="contents">
-              <dt>
-                <kbd className="rounded bg-ui-control px-1.5 py-0.5 font-sans font-medium">{key}</kbd>
-              </dt>
-              <dd>{what}</dd>
-            </div>
-          ))}
-        </dl>
+        <Keys title="On the Incidents page" keys={KEYS} />
+        <Keys title="In the zone editor" keys={ZONE_KEYS} />
         <button
           type="button"
           role="switch"
@@ -44,9 +41,27 @@ export default function HelpDialog({ open, onClose }: { open: boolean; onClose: 
           <span className={enabled ? "text-ui-ok" : "text-ui-muted"}>{enabled ? "On" : "Off"}</span>
         </button>
         <p className="mt-3 text-[11px] leading-[19px] text-ui-muted">
-          Reduced motion is followed from your device settings. Detections are possible incidents until someone reviews them.
+          Motion follows your device settings. A detection is a possible incident until someone reviews it.
         </p>
       </div>
     </Dialog>
+  );
+}
+
+function Keys({ title, keys }: { title: string; keys: [string, string][] }) {
+  return (
+    <>
+      <h3 className="mt-4 text-xs font-semibold text-ui-muted">{title}</h3>
+      <dl className="mt-2 grid grid-cols-[72px_1fr] gap-y-2 text-xs">
+        {keys.map(([key, what]) => (
+          <div key={key} className="contents">
+            <dt>
+              <kbd className="whitespace-nowrap rounded bg-ui-control px-1.5 py-0.5 font-sans font-medium">{key}</kbd>
+            </dt>
+            <dd>{what}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }

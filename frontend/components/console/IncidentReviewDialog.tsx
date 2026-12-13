@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { useAuth } from "../AuthProvider";
-import { EvidenceImage } from "../EvidenceThumb";
+import { EvidenceImage } from "../EvidenceImage";
 import { ReviewOutcomeLabel } from "../IncidentBadges";
 import Dialog, { CloseButton } from "./Dialog";
-import { ApiError, acknowledgeIncident } from "@/lib/api";
+import { acknowledgeIncident, toApiError } from "@/lib/api";
+import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
 import { eventLabel, shortId, snapshotUri } from "@/lib/incidents";
 import { clockPKT, dayPKT } from "@/lib/time";
 import type { Incident } from "@/types/incident";
@@ -43,7 +44,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
     try {
       onUpdated(await acknowledgeIncident(await getToken(), incident.id, note));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not acknowledge the incident. Try again.");
+      setError(`The incident wasn’t acknowledged. ${toApiError(err).message}`);
     } finally {
       setBusy(false);
     }
@@ -52,7 +53,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
   return (
     <form onSubmit={acknowledge} className="relative p-5 lg:p-6" data-testid="incident-review">
       <CloseButton onClick={onClose} className="absolute right-3.5 top-3.5" />
-      <p className="text-xs font-medium leading-[18px] text-ui-muted" title={incident.id}>{shortId(incident.id)}</p>
+      <p className="text-xs font-medium leading-[18px] text-ui-muted">{shortId(incident.id)}</p>
       <h2 className="mt-3 pr-12 text-[22px] font-semibold leading-8 lg:text-[26px] lg:leading-[38px]">{eventLabel(incident.event_type)}</h2>
       <p
         className={`mt-2.5 inline-flex h-[26px] min-w-[135px] items-center rounded px-2.5 text-xs font-medium ${acknowledged ? "bg-ui-ok-bg text-ui-ok" : "bg-ui-danger-bg text-ui-text"}`}
@@ -70,16 +71,16 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
         <div className="mt-3 lg:mt-0">
           <h3 className="hidden text-lg font-semibold leading-[27px] lg:block">Incident details</h3>
           <dl className="space-y-3 lg:mt-6 lg:space-y-6">
-            <Detail label="Camera">{incident.camera_id}</Detail>
-            <Detail label="Zone">{incident.zone_id}</Detail>
-            <Detail label="Occurred · UTC+05:00 (PKT)">
+            <Detail label="Camera">{[cameraName(incident.camera_id), cameraCode(incident.camera_id)].filter(Boolean).join(" · ")}</Detail>
+            <Detail label="Zone">{zoneName(incident.zone_id)}</Detail>
+            <Detail label="Occurred · UTC+05:00">
               {dayPKT(incident.occurred_at)} · {clockPKT(incident.occurred_at)}
             </Detail>
           </dl>
           <p className="mt-4 text-[11px] leading-[18px] text-ui-muted">
-            Score {incident.detection_score.toFixed(2)} · track {incident.track_id} · {incident.event_count} {incident.event_count === 1 ? "event" : "events"}
+            Detection confidence {Math.round(incident.detection_score * 100)}%
             <br />
-            Review: <ReviewOutcomeLabel outcome={incident.review_outcome} />
+            <ReviewOutcomeLabel outcome={incident.review_outcome} />
           </p>
         </div>
 
@@ -104,11 +105,11 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
             {acknowledged ? (
               <>
                 {incident.acknowledged_by && incident.acknowledged_by === uid ? "By you" : "By another operator"}
-                {incident.acknowledged_at && ` on ${dayPKT(incident.acknowledged_at)} at ${clockPKT(incident.acknowledged_at)} PKT`}.
+                {incident.acknowledged_at && ` on ${dayPKT(incident.acknowledged_at)} at ${clockPKT(incident.acknowledged_at)}`}.
               </>
             ) : (
               <>
-                Acknowledging records that you have seen this event.
+                Acknowledging marks the event as reviewed.
                 <br />
                 It does not dismiss future alerts.
               </>
@@ -121,7 +122,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
             <>
               <h3 className="text-[13px] font-semibold lg:text-[17px] lg:leading-[25px]">Operator notes</h3>
               <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-[18px] text-ui-muted lg:mt-4 lg:text-sm" data-testid="operator-note">
-                {incident.acknowledgement_note || "No operator notes."}
+                {incident.acknowledgement_note || "No operator notes"}
               </p>
             </>
           ) : (

@@ -2,13 +2,26 @@
 
 import Dialog, { CloseButton } from "./Dialog";
 import { isShortcut } from "@/lib/shortcuts";
+import { cameraName } from "@/lib/cameras";
+import { EVENT_TYPES, eventLabel } from "@/lib/incidents";
 import { dayPKT, pktDays, useNow } from "@/lib/time";
-import type { IncidentStatus } from "@/types/incident";
+import type { EventType, IncidentStatus } from "@/types/incident";
 
 export interface IncidentFilters {
   camera?: string;
+  type?: EventType;
   status?: IncidentStatus;
   date?: { label: string; from: string; to: string };
+}
+
+/** Today, yesterday and the last 7 days, as PKT days. `key` is the shortcut in the filter dialog. */
+export function dateOptions(now: number) {
+  const day = (offset: number) => dayPKT(now + offset * 86_400_000);
+  return [
+    { key: "D", label: `Today, ${day(0)}`, ...pktDays(now, 0, 0) },
+    { key: "Y", label: `Yesterday, ${day(-1)}`, ...pktDays(now, -1, -1) },
+    { key: "R", label: "Last 7 days", ...pktDays(now, -6, 0) },
+  ];
 }
 
 interface Props {
@@ -16,20 +29,14 @@ interface Props {
   onClose: () => void;
   filters: IncidentFilters;
   onChange: (filters: IncidentFilters) => void;
-  /** Cameras seen in incidents so far: the API has no camera list. */
+  /** IDs of the cameras seen in incidents so far. */
   cameras: string[];
   resultText: string;
 }
 
 export default function IncidentFiltersDialog({ open, onClose, filters, onChange, cameras, resultText }: Props) {
   const now = useNow();
-  const today = now ?? 0;
-  const day = (offset: number) => dayPKT(today + offset * 86_400_000);
-  const dates = [
-    { key: "D", label: `Today, ${day(0)}`, ...pktDays(today, 0, 0) },
-    { key: "Y", label: `Yesterday, ${day(-1)}`, ...pktDays(today, -1, -1) },
-    { key: "R", label: "Last 7 days", ...pktDays(today, -6, 0) },
-  ];
+  const dates = dateOptions(now ?? 0);
   const cameraOptions = [undefined, ...cameras];
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -60,11 +67,18 @@ export default function IncidentFiltersDialog({ open, onClose, filters, onChange
         <Group legend="Camera" columns="grid-cols-2">
           {cameraOptions.map((camera) => (
             <Choice key={camera ?? ""} name="camera" checked={filters.camera === camera} onChange={() => onChange({ ...filters, camera })}>
-              {camera ?? "All cameras"}
+              {camera ? cameraName(camera) : "All cameras"}
             </Choice>
           ))}
         </Group>
-        <Group legend="Date range · UTC+05:00 (PKT)" columns="grid-cols-2">
+        <Group legend="Event type" columns="grid-cols-2">
+          {[undefined, ...EVENT_TYPES].map((type) => (
+            <Choice key={type ?? ""} name="type" checked={filters.type === type} onChange={() => onChange({ ...filters, type })}>
+              {type ? eventLabel(type) : "All event types"}
+            </Choice>
+          ))}
+        </Group>
+        <Group legend="Date range · UTC+05:00" columns="grid-cols-2">
           <Choice name="date" checked={!filters.date} onChange={() => onChange({ ...filters, date: undefined })}>
             All dates
           </Choice>
@@ -81,7 +95,6 @@ export default function IncidentFiltersDialog({ open, onClose, filters, onChange
             </Choice>
           ))}
         </Group>
-        <p className="mt-4 text-[11px] leading-4 text-ui-muted">Event type: restricted zone entry, the only type recorded today.</p>
 
         <div className="mt-5 flex items-center justify-between gap-3">
           <button

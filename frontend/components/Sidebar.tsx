@@ -2,54 +2,46 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleHelp, Eye, Hexagon, LayoutGrid, Monitor, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { CircleHelp, Monitor, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import Logo from "./Logo";
+import { NAV_ITEMS, isActive } from "./navigation";
 import { useConsoleData } from "./console/ConsoleData";
+import { SITE_NAME } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
+import { useDetectionStatus } from "@/lib/useDetectionStatus";
 
-const navItems = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutGrid },
-  { label: "Incidents", href: "/incidents", icon: TriangleAlert },
-  { label: "Zones", href: "/zones", icon: Hexagon },
-  { label: "Settings", href: "/settings", icon: SlidersHorizontal },
-];
-
-/** Sidebar content. Shown in the fixed column on wide screens and in the menu drawer on smaller ones. */
-export default function Sidebar({ onNavigate, onHelp }: { onNavigate?: () => void; onHelp: () => void }) {
+/** Main navigation: the full 200 px column on desktop, icons only on tablets. Phones use BottomNav. */
+export default function Sidebar({ onHelp }: { onHelp: () => void }) {
   const pathname = usePathname();
   const { state: auth } = useAuth();
-  const { newCount, streamStatus } = useConsoleData();
-  const signedIn = auth.status === "signed-in";
-  const connected = signedIn && streamStatus === "open";
+  const { newCount } = useConsoleData();
 
   return (
-    <div className="flex h-full min-h-[560px] flex-col bg-ui-side px-3 pb-5">
-      <Link href="/" onClick={onNavigate} className="flex h-[76px] shrink-0 items-center gap-2.5 px-1.5">
-        <span className="flex size-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15">
-          <Eye size={17} className="text-ui-accent" />
-        </span>
-        <span className="text-lg font-semibold tracking-tight">SpectriX Ai</span>
+    <aside className="hidden flex-col overflow-y-auto bg-ui-side px-3 pb-4 md:flex xl:col-start-1 xl:row-span-2 xl:row-start-1">
+      <Link href="/" className="hidden h-[76px] shrink-0 items-center px-1.5 xl:flex">
+        <Logo />
       </Link>
 
-      <p className="mt-7 px-2.5 text-[10px] font-semibold text-ui-dim">WORKSPACE</p>
-      <nav aria-label="Main" className="mt-3 space-y-[7px]">
-        {navItems.map(({ label, href, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(`${href}/`);
+      <p className="mt-7 hidden px-2.5 text-[10px] font-semibold leading-3 text-ui-dim xl:block">WORKSPACE</p>
+      <nav aria-label="Main" className="mt-6 space-y-[6.5px] xl:mt-4">
+        {NAV_ITEMS.map(({ label, href, icon: Icon }) => {
+          const active = isActive(pathname, href);
           const count = href === "/incidents" && newCount && newCount !== "0" ? newCount : null;
           return (
             <Link
               key={href}
               href={href}
-              onClick={onNavigate}
+              title={label}
               aria-current={active ? "page" : undefined}
-              className={`flex h-11 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors ${
+              className={`relative flex h-11 items-center gap-3 rounded-lg text-[13px] transition-colors max-xl:justify-center xl:px-3 ${
                 active ? "bg-ui-active font-semibold text-ui-accent" : "font-medium text-ui-muted hover:bg-ui-control hover:text-ui-text"
               }`}
             >
               <Icon size={20} strokeWidth={1.7} className="shrink-0" />
-              {label}
+              <span className="max-xl:sr-only">{label}</span>
               {count && (
-                <span className="ml-auto rounded-[5px] bg-ui-danger-bg px-2 py-1 text-[11px] font-semibold leading-[14px] text-ui-danger">
+                <span className="rounded-[5px] bg-ui-danger-pill text-[11px] font-semibold text-ui-danger max-xl:absolute max-xl:right-0.5 max-xl:top-0.5 max-xl:px-1 max-xl:leading-4 xl:ml-auto xl:px-2 xl:py-1 xl:leading-[14px]">
                   {count}
                   <span className="sr-only"> new</span>
                 </span>
@@ -60,27 +52,40 @@ export default function Sidebar({ onNavigate, onHelp }: { onNavigate?: () => voi
       </nav>
 
       <div className="mt-auto pt-6">
-        {/* Says only what is known: whether this page receives alerts. The API does not report worker health. */}
-        <div className="mx-1 rounded-lg bg-ui-panel p-3 max-lg:bg-ui-control" role="status">
-          <p className="flex items-center gap-2 text-xs font-medium">
-            {connected ? <ShieldCheck size={18} strokeWidth={1.7} className="text-ui-ok" /> : <ShieldAlert size={18} strokeWidth={1.7} className="text-ui-warn" />}
-            {connected ? "Live alerts on" : signedIn ? "Reconnecting…" : "Not signed in"}
-          </p>
-          <p className="mt-2 truncate text-[11px] text-ui-muted">{PREVIEW_CAMERA_ID || "No camera set"}</p>
-          <p className="mt-1 text-[10px] text-ui-dim">All times UTC+05:00 (PKT)</p>
-        </div>
+        <MonitoringStatus />
         <button
           type="button"
           onClick={onHelp}
-          className="mt-4 flex h-11 w-full items-center gap-3 rounded-lg px-3 text-xs text-ui-muted transition-colors hover:bg-ui-control hover:text-ui-text"
+          title="Help & shortcuts"
+          className="flex h-11 w-full items-center gap-3 rounded-lg text-xs text-ui-muted transition-colors hover:bg-ui-control hover:text-ui-text max-xl:justify-center xl:mt-5 xl:px-3"
         >
-          <CircleHelp size={20} strokeWidth={1.7} /> Help &amp; shortcuts
+          <CircleHelp size={20} strokeWidth={1.7} /> <span className="max-xl:sr-only">Help &amp; shortcuts</span>
         </button>
-        <p className="mx-1 mt-3 flex items-center gap-2 border-t border-ui-line pl-2 pt-4 text-[10px] text-ui-dim">
+        <p className="mx-1 mt-3 hidden items-center gap-2 border-t border-ui-line pl-2 pt-[18px] text-[10px] text-ui-dim xl:flex">
           <Monitor size={18} strokeWidth={1.7} />
-          {signedIn && auth.role ? `${auth.role[0].toUpperCase()}${auth.role.slice(1)} workspace` : "Workspace"}
+          {auth.status === "signed-in" && auth.role ? `${auth.role[0].toUpperCase()}${auth.role.slice(1)} workspace` : "Operator workspace"}
         </p>
       </div>
+    </aside>
+  );
+}
+
+/** "Monitoring active" only while detections really arrive from the camera. */
+function MonitoringStatus() {
+  const { state: auth } = useAuth();
+  const { live, streamStatus } = useConsoleData();
+  const detection = useDetectionStatus(live, PREVIEW_CAMERA_ID);
+  const text =
+    auth.status === "loading" ? "Checking status…" : auth.status !== "signed-in" ? "Signed out" : streamStatus !== "open" ? "Reconnecting…" : detection.active ? "Monitoring active" : "Monitoring inactive";
+  const Icon = detection.active ? ShieldCheck : ShieldAlert;
+  return (
+    <div className="mx-1 hidden h-[88px] rounded-lg bg-ui-panel p-3 xl:block" role="status" data-testid="monitoring-status">
+      <p className="flex items-center gap-2 text-xs font-medium">
+        <Icon size={18} strokeWidth={1.7} className={detection.active ? "text-ui-ok" : "text-ui-warn"} />
+        {text}
+      </p>
+      <p className="mt-2 truncate text-[11px] leading-[13px] text-ui-muted">{SITE_NAME}</p>
+      <p className="mt-1.5 text-[10px] leading-3 text-ui-dim">All times UTC+05:00</p>
     </div>
   );
 }

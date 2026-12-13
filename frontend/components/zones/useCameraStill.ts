@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../AuthProvider";
-import { ApiError, fetchCameraPreview } from "@/lib/api";
+import { fetchCameraPreview, toApiError } from "@/lib/api";
 
 export interface Still {
   url: string;
@@ -42,7 +42,7 @@ export function useCameraStill(cameraId: string) {
       url.current = still.url;
       setState({ phase: "ready", still });
     } catch (err) {
-      setState({ phase: "error", message: err instanceof ApiError ? err.message : "The camera picture could not be read." });
+      setState({ phase: "error", message: toApiError(err).message });
     }
   }, [cameraId, getToken]);
 

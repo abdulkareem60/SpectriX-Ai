@@ -2,54 +2,49 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Bell, ChevronDown, LogOut, Menu } from "lucide-react";
-import ThemeToggle from "./ThemeToggle";
-import BackendStatus from "./BackendStatus";
+import { useRouter } from "next/navigation";
+import { Bell, ChevronDown, LogOut, Settings2 } from "lucide-react";
+import Logo from "./Logo";
+import SystemStatus from "./SystemStatus";
 import { useAuth } from "./AuthProvider";
 import { useConsoleData } from "./console/ConsoleData";
+import { SITE_NAME } from "@/lib/cameras";
 import { dayPKT, useNow } from "@/lib/time";
 
-const TITLES: Record<string, string> = { "/dashboard": "Dashboard", "/incidents": "Incidents", "/zones": "Zones", "/settings": "Settings" };
+const ROLES: Record<string, string> = { operator: "Security operator", supervisor: "Site supervisor", admin: "Administrator" };
 
-export default function TopHeader({ onMenu }: { onMenu: () => void }) {
+export default function TopHeader() {
   const { state } = useAuth();
   const { newCount } = useConsoleData();
-  const pathname = usePathname();
   const now = useNow();
   const hasNew = !!newCount && newCount !== "0";
 
   return (
-    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-ui-line bg-ui-side px-4 sm:px-7 lg:h-[76px]">
-      <button
-        type="button"
-        onClick={onMenu}
-        aria-label="Open menu"
-        className="-ml-2 flex size-11 items-center justify-center rounded-md text-ui-muted transition-colors hover:bg-ui-control hover:text-ui-text lg:hidden"
-      >
-        <Menu size={20} strokeWidth={1.7} />
-      </button>
-      <span className="hidden text-sm font-medium sm:block">{TITLES[pathname] ?? "Console"}</span>
-      <span className="mx-3 hidden h-7 w-px bg-ui-line sm:block" />
-      {/* API connectivity only. Camera status is not known to the backend yet. */}
-      <BackendStatus />
+    <header className="relative flex h-[100px] shrink-0 items-start gap-3 border-b border-ui-line bg-ui-side px-4 pt-3 md:col-span-2 md:h-[76px] md:items-center md:px-4 md:pt-0 xl:col-span-1 xl:col-start-2 xl:px-7">
+      <Link href="/" className="flex h-11 items-center xl:hidden">
+        <Logo className="text-[22px]" />
+      </Link>
+      <span className="absolute bottom-3 left-4 max-w-[60%] truncate text-xs text-ui-muted md:static md:ml-6 md:text-sm md:font-medium md:text-ui-text xl:ml-0">{SITE_NAME}</span>
+      <span className="mx-3 hidden h-7 w-px bg-ui-line md:block" />
+      <span className="absolute bottom-3 right-4 flex md:static">
+        <SystemStatus />
+      </span>
 
-      <div className="ml-auto flex items-center gap-1 sm:gap-3">
-        <span className="hidden text-[11px] font-medium uppercase text-ui-muted md:block">{now ? dayPKT(now) : ""}</span>
-        <ThemeToggle />
+      <div className="ml-auto flex items-center gap-1 md:gap-4">
+        <span className="hidden text-[11px] font-medium uppercase text-ui-muted lg:block">{now ? dayPKT(now) : ""}</span>
         <Link
           href="/incidents"
           aria-label={hasNew ? `${newCount} new incidents` : "Incidents"}
           className="relative flex size-11 items-center justify-center rounded-md text-ui-muted transition-colors hover:bg-ui-control hover:text-ui-text"
         >
           <Bell size={20} strokeWidth={1.7} />
-          {hasNew && <span className="absolute right-2.5 top-2.5 size-1.5 rounded-full bg-ui-accent" />}
+          {hasNew && <span className="absolute right-2.5 top-2 size-1.5 rounded-full bg-ui-accent" />}
         </Link>
-        <span className="hidden h-7 w-px bg-ui-line sm:block" />
+        <span className="hidden h-7 w-px bg-ui-line md:block" />
         {state.status === "signed-in" ? (
-          <AccountMenu email={state.email} role={state.role} />
+          <AccountMenu name={state.user.displayName || state.email || "Signed in"} email={state.email} role={state.role} />
         ) : state.status === "signed-out" ? (
-          <Link href="/login" className="rounded-md bg-ui-solid px-3 py-2 text-xs font-semibold text-ui-on-solid transition-colors hover:brightness-110">
+          <Link href="/login" className="flex h-11 items-center rounded-md bg-ui-solid px-4 text-xs font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 md:h-9">
             Sign in
           </Link>
         ) : null}
@@ -58,7 +53,7 @@ export default function TopHeader({ onMenu }: { onMenu: () => void }) {
   );
 }
 
-function AccountMenu({ email, role }: { email: string | null; role: string | null }) {
+function AccountMenu({ name, email, role }: { name: string; email: string | null; role: string | null }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -86,6 +81,7 @@ function AccountMenu({ email, role }: { email: string | null; role: string | nul
     await signOut();
     router.push("/login");
   };
+  const item = "flex h-11 w-full items-center gap-2.5 rounded-md px-3 text-[13px] font-medium transition-colors hover:bg-ui-control";
 
   return (
     <div ref={ref} className="relative">
@@ -93,27 +89,26 @@ function AccountMenu({ email, role }: { email: string | null; role: string | nul
         ref={button}
         type="button"
         aria-expanded={open}
-        aria-label={`Account: ${email ?? "signed in"}`}
+        aria-label={`Account: ${name}`}
         onClick={() => setOpen((v) => !v)}
         className="flex h-11 items-center gap-3 rounded-md px-2 text-left transition-colors hover:bg-ui-control"
         data-testid="signed-in-user"
       >
-        <span className="hidden sm:block">
-          <span className="block max-w-44 truncate text-[13px] font-medium leading-4">{email ?? "Signed in"}</span>
-          <span className="mt-1 block text-[11px] capitalize leading-[13px] text-ui-muted">{role ?? "no role"}</span>
+        <span className="hidden md:block">
+          <span className="block max-w-44 truncate text-[13px] font-medium leading-4">{name}</span>
+          <span className="mt-1 block text-[11px] leading-[13px] text-ui-muted">{(role && ROLES[role]) || "No role assigned"}</span>
         </span>
-        <span className="flex size-7 items-center justify-center rounded-full bg-ui-active text-xs font-semibold uppercase text-ui-accent sm:hidden">{email?.[0] ?? "?"}</span>
-        <ChevronDown size={16} strokeWidth={1.7} className="text-ui-muted" />
+        <span className="flex size-7 items-center justify-center rounded-full bg-ui-active text-xs font-semibold uppercase text-ui-accent md:hidden">{name[0]}</span>
+        <ChevronDown size={18} strokeWidth={1.7} className="text-ui-muted max-md:hidden" />
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-30 w-60 rounded-lg border border-ui-line bg-ui-panel p-1.5 shadow-xl">
-          <p className="truncate px-3 py-2 text-[11px] text-ui-muted">{email ?? "Signed in"}</p>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="flex h-10 w-full items-center gap-2.5 rounded-md px-3 text-[13px] font-medium transition-colors hover:bg-ui-control"
-          >
-            <LogOut size={16} strokeWidth={1.7} /> Logout
+          <p className="truncate px-3 py-2 text-[11px] text-ui-muted">{email ?? name}</p>
+          <Link href="/settings" onClick={() => setOpen(false)} className={item}>
+            <Settings2 size={16} strokeWidth={1.7} /> Settings
+          </Link>
+          <button type="button" onClick={() => void handleLogout()} className={item}>
+            <LogOut size={16} strokeWidth={1.7} /> Sign out
           </button>
         </div>
       )}

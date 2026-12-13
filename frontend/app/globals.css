@@ -16,7 +16,7 @@
   --fg: #101c2c;
   --fg2: #4a5868;
   --fg3: #6b7888;
-  --brand: #0b7f73;
+  --brand: #0a6c7e;
   --float: 0 16px 48px rgba(16, 28, 44, 0.1);
 
   /* Operator console (Figma "SpectriX AI"). The design is dark only: these light values are derived from it. */
@@ -37,6 +37,7 @@
   --ui-danger-text: #8f1d18;
   --ui-danger-bg: #fbe4e3;
   --ui-danger-line: #efb5b2;
+  --ui-danger-pill: #fbe4e3;
   --ui-warn: #845400;
   --ui-warn-bg: #fdf0d5;
   --ui-warn-line: #dcb96f;
@@ -47,14 +48,14 @@
   --background: #020617;
   --foreground: #f1f5f9;
 
-  --bg: #0a111b;
-  --card: #101c2c;
-  --raised: #162538;
+  --bg: #0b1017;
+  --card: #121c28;
+  --raised: #0e151f;
   --line: rgba(248, 249, 247, 0.1);
   --fg: #f8f9f7;
   --fg2: #a9b4c2;
   --fg3: #7f8c9c;
-  --brand: #27c6b5;
+  --brand: #65d9e8;
   --float: 0 16px 48px rgba(0, 0, 0, 0.4);
 
   /* Values taken from the Figma file, except --ui-dim: the design's #62758b is below 4.5:1 on these panels. */
@@ -75,6 +76,7 @@
   --ui-danger-text: #ffb1af;
   --ui-danger-bg: #30232b;
   --ui-danger-line: #493039;
+  --ui-danger-pill: #3a272d;
   --ui-warn: #f1c46f;
   --ui-warn-bg: #332a1d;
   --ui-warn-line: #6d5731;
@@ -94,8 +96,8 @@
   --color-fg2: var(--fg2);
   --color-fg3: var(--fg3);
   --color-brand: var(--brand);
-  --color-navy: #101c2c;
-  --color-teal: #27c6b5;
+  --color-navy: #0e151f;
+  --color-teal: #65d9e8;
 
   --color-ui-page: var(--ui-page);
   --color-ui-side: var(--ui-side);
@@ -114,6 +116,7 @@
   --color-ui-danger-text: var(--ui-danger-text);
   --color-ui-danger-bg: var(--ui-danger-bg);
   --color-ui-danger-line: var(--ui-danger-line);
+  --color-ui-danger-pill: var(--ui-danger-pill);
   --color-ui-warn: var(--ui-warn);
   --color-ui-warn-bg: var(--ui-warn-bg);
   --color-ui-warn-line: var(--ui-warn-line);
@@ -121,7 +124,7 @@
   --color-ui-solid: #65d9e8; /* main button, same in both themes */
   --color-ui-on-solid: #10262f;
 
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -141,9 +144,6 @@ body {
 }
 
 /* Operator console */
-.console {
-  font-family: var(--font-inter), var(--font-sans);
-}
 
 .dark .console {
   color-scheme: dark; /* scrollbars, selects and other browser-drawn parts */

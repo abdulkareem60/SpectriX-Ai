@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import IncidentsStateMessage from "../IncidentsStateMessage";
 import type { DetectionStatus } from "@/lib/useDetectionStatus";
 import type { IncidentsState } from "@/lib/useIncidents";
+import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
 import { eventLabel, shortId } from "@/lib/incidents";
 import { agoText, clockPKT, useNow } from "@/lib/time";
 import type { Incident } from "@/types/incident";
@@ -31,12 +32,12 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
   return (
     <div className="space-y-5">
       {incident ? (
-        <section className="relative rounded-[10px] border border-ui-danger-line bg-ui-panel p-5" data-testid="camera-needs-review">
-          <span className="absolute -left-px top-3 h-[54px] w-0.5 rounded-full bg-ui-danger" />
+        <section className="relative rounded-[10px] border border-ui-danger-line bg-ui-panel px-[19px] pb-[19px] pt-5 dark:border-[#63404a]" data-testid="camera-needs-review">
+          <span className="absolute -left-px top-3 h-[55px] w-[3px] rounded-full bg-ui-danger" />
           <p className="text-[10px] font-semibold text-ui-danger">NEEDS REVIEW</p>
-          <h2 className="mt-4 text-xl font-semibold leading-6">{eventLabel(incident.event_type)}</h2>
+          <h2 className="mt-4 text-[19px] font-semibold leading-6">{eventLabel(incident.event_type)}</h2>
           <p className="mt-2 text-xs text-ui-muted">A person may have entered a restricted area.</p>
-          <dl className="mt-4 grid grid-cols-[113px_1fr] gap-y-[17px] border-t border-ui-line pt-5 text-xs leading-[14px]">
+          <dl className="mt-4 grid grid-cols-[113px_1fr] gap-y-[17px] border-t border-ui-line pt-5 text-[11px] leading-[14px]">
             <dt className="text-ui-muted">Incident</dt>
             <dd className="font-medium">{shortId(incident.id)}</dd>
             <dt className="text-ui-muted">Detected at</dt>
@@ -45,9 +46,9 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
               {now && ` · ${agoText(incident.occurred_at, now)}`}
             </dd>
             <dt className="text-ui-muted">Camera</dt>
-            <dd className="break-all font-medium">{incident.camera_id}</dd>
+            <dd className="font-medium">{[cameraName(incident.camera_id), cameraCode(incident.camera_id)].filter(Boolean).join(" · ")}</dd>
             <dt className="text-ui-muted">Restricted zone</dt>
-            <dd className="break-all font-medium">{incident.zone_id}</dd>
+            <dd className="font-medium">{zoneName(incident.zone_id)}</dd>
           </dl>
           <button
             type="button"
@@ -61,15 +62,63 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
         <section className={panel}>
           {state.phase === "ready" ? (
             <>
-              <p className="text-[10px] font-semibold text-ui-ok">NOTHING TO REVIEW</p>
-              <p className="mt-3 text-xs leading-[18px] text-ui-muted">No new incidents among the latest from this camera.</p>
+              <p className="text-[10px] font-semibold text-ui-ok">ALL CLEAR</p>
+              <h2 className="mt-4 text-[19px] font-semibold leading-6">Nothing to review</h2>
+              <p className="mt-2 text-xs leading-[18px] text-ui-muted">There are no new incidents from this camera.</p>
             </>
           ) : (
-            <IncidentsStateMessage state={state} onRetry={onRetry} />
+            <IncidentsStateMessage compact state={state} onRetry={onRetry} />
           )}
         </section>
       )}
 
+      <OverlayKey zones />
+
+      <section className={panel} data-testid="detection-status">
+        <h2 className="text-[15px] font-semibold">Detection status</h2>
+        <p className={`mt-4 flex items-center gap-1.5 text-xs font-medium ${detection.active ? "text-ui-ok" : "text-ui-warn"}`}>
+          <span className="size-2 rounded-full bg-current" />
+          {detection.active ? "Person detection active" : "Person detection inactive"}
+        </p>
+        {detection.active ? (
+          <>
+            <p className="mt-3.5 break-words text-xs font-medium">
+              {detection.zones.length ? detection.zones.map((z) => `${z.name || zoneName(z.id)} · Restricted access`).join(", ") : "No restricted zone set"}
+            </p>
+            <p className="mt-[11px] text-[11px] text-ui-muted">{detection.zones.length ? "Rule: alert on entry" : "Alerts need at least one active zone"}</p>
+            <p className="mt-3 text-[11px] text-ui-muted">
+              {detection.people === 0 ? "No one in view" : `${detection.people} ${detection.people === 1 ? "person" : "people"} in view`}
+            </p>
+          </>
+        ) : (
+          <p className="mt-3 text-[11px] leading-4 text-ui-muted">This camera isn’t being analysed right now, so it can’t raise alerts.</p>
+        )}
+      </section>
+
+      <div className="px-3.5 text-[11px] text-ui-muted">
+        {detection.active && <p className="mb-2.5">Live footage · not incident playback</p>}
+        <p className="text-[10px] text-ui-dim">Open the incident to review captured evidence.</p>
+      </div>
+    </div>
+  );
+}
+
+/** Right column for a view that plays prerecorded footage: no incidents and no detection status, because it has neither. */
+export function RecordedPanels() {
+  return (
+    <div className="space-y-5">
+      <section className={panel} data-testid="recorded-note">
+        <p className="text-[10px] font-semibold text-ui-muted">RECORDED FOOTAGE</p>
+        <h2 className="mt-4 text-[19px] font-semibold leading-6">Not monitored</h2>
+        <p className="mt-2 text-xs leading-[18px] text-ui-muted">This view plays saved footage. It isn’t live and never raises incidents.</p>
+      </section>
+      <OverlayKey />
+    </div>
+  );
+}
+
+function OverlayKey({ zones = false }: { zones?: boolean }) {
+  return (
       <section className={panel}>
         <h2 className="text-[15px] font-semibold">What you’re seeing</h2>
         <ul className="mt-5 space-y-6 text-xs">
@@ -77,46 +126,21 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
             <span className="h-[26px] w-5 shrink-0 rounded-[2px] border-2 border-ui-accent" />
             <span>
               <span className="block font-medium leading-4">Person detection</span>
-              <span className="mt-1 block text-[10px] text-ui-muted">Confidence above each box; red when inside a zone</span>
+              <span className="mt-1 block text-[10px] text-ui-muted">Confidence shown above each box</span>
             </span>
           </li>
-          <li className="flex gap-[13px]">
+          {zones && (
+            <li className="flex gap-[13px]">
             <span className="h-[26px] w-5 shrink-0 rounded-[2px] border border-dashed border-ui-danger bg-ui-danger-bg" />
             <span>
               <span className="block font-medium leading-4">Restricted zone</span>
-              <span className="mt-1 block text-[10px] text-ui-muted">Red boundary = zone the worker is watching</span>
+              <span className="mt-1 block text-[10px] text-ui-muted">Red boundary = active restricted zone</span>
             </span>
           </li>
+          )}
         </ul>
-        <p className="mt-6 text-[10px] text-ui-dim">Boxes are drawn on live video only. Alerts never come from them.</p>
+        <p className="mt-6 text-[10px] text-ui-dim">Overlays are visible only to operators.</p>
       </section>
-
-      <section className={panel} data-testid="detection-status">
-        <h2 className="text-[15px] font-semibold">Detection status</h2>
-        <p className={`mt-4 flex items-center gap-1.5 text-xs font-medium ${detection.active ? "text-ui-ok" : "text-ui-warn"}`}>
-          <span className="size-2 rounded-full bg-current" />
-          {detection.active ? "Person detection active" : "No detections arriving"}
-        </p>
-        {detection.active ? (
-          <>
-            <p className="mt-3.5 break-words text-xs font-medium">
-              {detection.zones.length ? detection.zones.map((z) => z.name || z.id).join(", ") : "No restricted zone set"}
-            </p>
-            <p className="mt-3 text-[11px] text-ui-muted">Rule: alert when a person enters</p>
-            <p className="mt-3 text-[11px] text-ui-muted">
-              {detection.people} {detection.people === 1 ? "person" : "people"} in the latest frame
-            </p>
-          </>
-        ) : (
-          <p className="mt-3 text-[11px] leading-4 text-ui-muted">The worker has sent nothing for this camera in the last 10 seconds.</p>
-        )}
-      </section>
-
-      <div className="px-3.5 text-[11px] text-ui-muted">
-        <p>Camera picture · not incident playback</p>
-        <p className="mt-2.5 text-[10px] text-ui-dim">Open the incident to review captured evidence.</p>
-      </div>
-    </div>
   );
 }
 
@@ -145,7 +169,7 @@ export function CameraActivity({ state, onReview }: Pick<CameraPanelsProps, "sta
   }, [now, state, span]);
 
   return (
-    <section className={`${panel} mt-6`} data-testid="camera-activity">
+    <section className={`${panel} mt-6 pb-3`} data-testid="camera-activity">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-[15px] font-semibold">Activity on this camera</h2>
         <select

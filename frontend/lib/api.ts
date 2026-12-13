@@ -13,17 +13,39 @@ import { API_BASE_URL } from "./config";
  */
 export type ApiErrorKind = "config" | "network" | "unauthenticated" | "forbidden" | "server" | "bad_response";
 
+const RETRY = "Something went wrong. Try again in a moment.";
+const MESSAGES: Record<ApiErrorKind, string> = {
+  config: "SpectriX Ai isn’t set up on this site yet. Contact your administrator.",
+  network: "We can’t reach SpectriX Ai. Check your connection and try again.",
+  unauthenticated: "Your session has ended. Sign in again to continue.",
+  forbidden: "Your account doesn’t have access to this. Ask your administrator.",
+  server: RETRY,
+  bad_response: RETRY,
+};
+const STATUS_MESSAGES: Record<number, string> = {
+  404: "This is no longer available.",
+  409: "This was changed by someone else. Reload and try again.",
+  422: "Some details weren’t accepted. Check them and try again.",
+  429: "Too many requests. Wait a moment and try again.",
+  503: "SpectriX Ai is temporarily unavailable. Try again in a moment.",
+};
+
+/** `message` is written for operators and safe to show. `detail` is for developers: never put it on the page. */
 export class ApiError extends Error {
   constructor(
     public readonly kind: ApiErrorKind,
-    message: string,
+    public readonly detail: string,
     public readonly status?: number,
     public readonly code?: string,
   ) {
-    super(message);
+    super((kind === "server" && status && STATUS_MESSAGES[status]) || MESSAGES[kind]);
     this.name = "ApiError";
   }
 }
+
+/** Any failure as an ApiError, so every view has a message an operator can act on. */
+export const toApiError = (err: unknown): ApiError =>
+  err instanceof ApiError ? err : new ApiError("server", err instanceof Error ? err.message : "Unknown error.");
 
 function isErrorBody(value: unknown): value is ApiErrorBody {
   const err = (value as ApiErrorBody | null)?.error;
@@ -196,22 +218,4 @@ export async function fetchEvidence(token: string, uri: string, signal?: AbortSi
   if (res.status === 404) return null;
   if (!res.ok) throw errorFrom(res, await res.json().catch(() => undefined));
   return res.blob();
-}
-
-/** Formats a UTC timestamp in Asia/Karachi (PKT). */
-export function formatPKT(utcString: string): string {
-  const date = new Date(utcString);
-  if (isNaN(date.getTime())) return "Invalid date";
-  return (
-    date.toLocaleString("en-PK", {
-      timeZone: "Asia/Karachi",
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    }) + " PKT"
-  );
 }

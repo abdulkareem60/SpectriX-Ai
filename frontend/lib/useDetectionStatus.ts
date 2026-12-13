@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { LiveStream } from "./live";
 
-const ACTIVE_MS = 10_000; // same limit as the zones drawn on the video: a stopped worker never looks active
+const ACTIVE_MS = 9_000; // checked every second, so a stopped camera is reported within 10 s, when its picture turns "Stale"
 
 export interface DetectionStatus {
   active: boolean;

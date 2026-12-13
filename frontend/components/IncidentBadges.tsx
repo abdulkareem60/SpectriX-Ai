@@ -1,27 +1,19 @@
 import type { IncidentStatus, ReviewOutcome } from "@/types/incident";
 
 const statusLabel: Record<IncidentStatus, string> = { new: "New", acknowledged: "Acknowledged" };
-const statusClass: Record<IncidentStatus, string> = {
-  new: "bg-ui-danger-bg text-ui-danger",
-  acknowledged: "bg-ui-ok-bg text-ui-ok",
-};
 
-export function IncidentStatusBadge({ status }: { status: IncidentStatus }) {
-  return (
-    <span className={`inline-flex rounded px-2 py-1 text-[10px] font-semibold uppercase leading-3 ${statusClass[status] ?? statusClass.acknowledged}`}>
-      {statusLabel[status] ?? status}
-    </span>
-  );
+export function IncidentStatusBadge({ status, className = "" }: { status: IncidentStatus; className?: string }) {
+  return <span className={`inline-flex h-7 w-[126px] items-center rounded bg-ui-control px-2.5 text-xs ${status === "new" ? "" : "text-ui-ok"} ${className}`}>{statusLabel[status] ?? status}</span>;
 }
 
 // Detections are only *possible* incidents until an operator reviews them.
 const reviewLabel: Record<ReviewOutcome, string> = {
-  unreviewed: "Possible (unreviewed)",
+  unreviewed: "Awaiting review",
   confirmed: "Confirmed",
   false_alert: "False alert",
   uncertain: "Uncertain",
 };
 
 export function ReviewOutcomeLabel({ outcome }: { outcome: ReviewOutcome }) {
-  return <span className="text-xs text-ui-muted">{reviewLabel[outcome] ?? outcome}</span>;
+  return <span>{reviewLabel[outcome] ?? outcome}</span>;
 }

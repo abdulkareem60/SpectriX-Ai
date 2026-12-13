@@ -1,13 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Loader, LogIn } from "lucide-react";
+import Link from "next/link";
+import { Loader, LogIn } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import CameraUnavailable from "./CameraUnavailable";
 import CameraPreviewCard from "./CameraPreviewCard";
 import FeedCard, { FeedMessage, type FeedViewProps } from "./console/FeedCard";
-import { ApiError, fetchLiveVideo } from "@/lib/api";
+import { fetchLiveVideo, toApiError } from "@/lib/api";
+import { drawPeople, drawTag } from "@/lib/overlayDraw";
 import { type ActiveZone, type DetectionFrame, type LiveStream, measureLog, nowMs, pushBounded } from "@/lib/live";
 import { DEFAULT_OVERLAY, boxesAt, insertDetections, type TimedDetections } from "@/lib/overlay";
+import { zoneName } from "@/lib/cameras";
 import { clockPKT, dayPKT, useNow } from "@/lib/time";
 
 /**
@@ -33,7 +37,7 @@ type Phase =
   | { kind: "unreachable" } // configured, but this browser cannot reach the relay: show the preview instead
   | { kind: "connecting"; attempt: number }
   | { kind: "playing" }
-  | { kind: "error"; message: string };
+  | { kind: "error" }; // the live video settings could not be loaded
 
 const KEEP_DETECTIONS_MS = 6000;
 const ZONE_VISIBLE_MS = 10_000; // zones are drawn only while the worker reports them, so a stopped worker never looks active
@@ -57,21 +61,6 @@ type RVFCVideo = HTMLVideoElement & {
   requestVideoFrameCallback?: (cb: (now: number, meta: VideoFrameMeta) => void) => number;
   cancelVideoFrameCallback?: (id: number) => void;
 };
-
-const ACCENT = "#65d9e8";
-const DANGER = "#ff8a8a";
-const FONT = "Inter, ui-sans-serif, system-ui";
-
-/** Text on a filled tag whose bottom-left corner sits at (x, y), kept inside the picture. */
-function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, background: string, color: string, width: number) {
-  const tagWidth = ctx.measureText(text).width + 12;
-  const left = Math.max(0, Math.min(x - 1, width - tagWidth));
-  const top = Math.max(0, y - 19);
-  ctx.fillStyle = background;
-  ctx.fillRect(left, top, tagWidth, 18);
-  ctx.fillStyle = color;
-  ctx.fillText(text, left + 6, top + 13);
-}
 
 function percentile(values: number[], p: number): number {
   if (!values.length) return NaN;
@@ -105,7 +94,7 @@ async function connectWhep(url: string, video: HTMLVideoElement, onPc: (pc: RTCP
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/sdp" }, body: pc.localDescription!.sdp });
   if (res.status !== 201) {
     pc.close();
-    throw new Error(res.status === 404 ? "The relay has no stream for this camera (is the phone streaming?)" : `The relay answered HTTP ${res.status}`);
+    throw new Error(`the relay answered HTTP ${res.status}`);
   }
   const location = res.headers.get("Location");
   await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
@@ -116,14 +105,14 @@ async function connectWhep(url: string, video: HTMLVideoElement, onPc: (pc: RTCP
 }
 
 interface LiveCameraTileProps extends FeedViewProps {
-  cameraId: string;
   live: LiveStream | null;
   showPeople?: boolean;
   showZones?: boolean;
 }
 
-export default function LiveCameraTile({ cameraId, live, showPeople = true, showZones = true, ...view }: LiveCameraTileProps) {
-  const { expanded = false, onState } = view;
+export default function LiveCameraTile({ live, showPeople = true, showZones = true, ...view }: LiveCameraTileProps) {
+  const { expanded = false, onState, camera } = view;
+  const cameraId = camera.id;
   const { state: auth, getToken } = useAuth();
   const signedIn = auth.status === "signed-in";
   const videoRef = useRef<RVFCVideo | null>(null);
@@ -136,9 +125,10 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [liveUrl, setLiveUrl] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("aligned");
-  const [stats, setStats] = useState({ fps: 0, boxRate: 0, delayMs: NaN, overlay: "none" as string, width: 0, height: 0 });
+  const [stats, setStats] = useState({ fps: 0, boxRate: 0, delayMs: NaN, overlay: "none" as string, height: 0, inZone: false });
   const now = useNow();
   const [reconnectKey, setReconnectKey] = useState(0);
+  const [downSince, setDownSince] = useState<number | null>(null);
 
   const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
   const offsetMs = Number(params?.get("overlayOffsetMs") ?? DEFAULT_OFFSET_MS) || 0;
@@ -154,11 +144,12 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
         else setPhase({ kind: "no-live" });
       } catch (err) {
         if (controller.signal.aborted) return;
-        setPhase({ kind: "error", message: err instanceof ApiError ? err.message : "Could not load the live video settings." });
+        console.warn("Live video settings:", toApiError(err).detail);
+        setPhase({ kind: "error" });
       }
     })();
     return () => controller.abort();
-  }, [signedIn, getToken, cameraId]);
+  }, [signedIn, getToken, cameraId, reconnectKey]);
 
   // 2. Detections from the live stream (newest few seconds).
   useEffect(() => {
@@ -201,6 +192,7 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
             if (pc.connectionState === "connected") {
               attempt = 0;
               everConnected = true;
+              setDownSince(null);
               setPhase({ kind: "playing" });
             } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
               scheduleRetry();
@@ -210,7 +202,7 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
         lastFrameAtRef.current = performance.now();
       } catch (err) {
         if (!stopped) {
-          setPhase({ kind: "error", message: err instanceof Error ? err.message : "Could not start the live video." });
+          console.warn("Live video:", err instanceof Error ? err.message : err);
           scheduleRetry();
         }
       }
@@ -220,6 +212,7 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
       close?.();
       close = null;
       attempt += 1;
+      setDownSince((t) => t ?? Date.now());
       if (!everConnected && attempt >= MAX_FIRST_ATTEMPTS) {
         stopped = true;
         setPhase({ kind: "unreachable" });
@@ -266,7 +259,7 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
     (meta: VideoFrameMeta) => {
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (!video || !canvas) return { state: "none", boxes: 0, ageMs: NaN };
+      if (!video || !canvas) return { state: "none", boxes: 0, ageMs: NaN, inZone: false };
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       const dpr = window.devicePixelRatio || 1;
@@ -275,53 +268,43 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
         canvas.height = Math.round(h * dpr);
       }
       const ctx = canvas.getContext("2d");
-      if (!ctx) return { state: "none", boxes: 0, ageMs: NaN };
+      if (!ctx) return { state: "none", boxes: 0, ageMs: NaN, inZone: false };
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       // The browser's receive time for this picture, on the wall clock.
       const frameTime = performance.timeOrigin + (meta.receiveTime ?? meta.presentationTime) + offsetMs;
       const { boxes, state, ageMs } = boxesAt(detectionsRef.current, frameTime, DEFAULT_OVERLAY);
-      // Picture area inside the element (object-contain letterboxing).
+      // Picture area inside the element: a tile is filled (object-cover), the expanded view shows everything (object-contain).
       const vw = video.videoWidth || 4;
       const vh = video.videoHeight || 3;
-      const scale = Math.min(w / vw, h / vh);
+      const scale = (expanded ? Math.min : Math.max)(w / vw, h / vh);
       const ox = (w - vw * scale) / 2;
       const oy = (h - vh * scale) / 2;
       const { zones, at } = zonesRef.current;
-      if (showZones && nowMs() - at < ZONE_VISIBLE_MS) {
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = DANGER;
-        ctx.font = `600 11px ${FONT}`;
-        ctx.setLineDash([6, 4]);
+      // Tiles show people only; the expanded view also shows the zones the detector is using.
+      if (expanded && showZones && nowMs() - at < ZONE_VISIBLE_MS) {
         for (const z of zones) {
           const pts = z.points.map(([x, y]) => [ox + x * vw * scale, oy + y * vh * scale] as const);
           ctx.beginPath();
           pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
           ctx.closePath();
-          ctx.fillStyle = "rgba(255, 138, 138, 0.14)";
+          ctx.fillStyle = "rgba(255, 138, 138, 0.12)";
           ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#ff8a8a";
+          ctx.setLineDash([7, 5]);
           ctx.stroke();
           ctx.setLineDash([]);
-          const top = pts.reduce((a, b) => (b[1] < a[1] ? b : a)); // label above the highest corner
-          drawLabel(ctx, z.name || z.id, top[0], top[1], "#442b31", "#ffb1af", w);
-          ctx.setLineDash([6, 4]);
+          const top = pts.reduce((a, b) => (b[1] < a[1] ? b : a)); // label above the highest point
+          drawTag(ctx, `${z.name || zoneName(z.id)}  ·  Restricted access`, top[0], top[1] - 28, { height: 28, radius: 4, background: "#422a32", color: "#ffb1af", weight: 500, maxX: w });
         }
-        ctx.setLineDash([]);
       }
-      ctx.lineWidth = 2;
-      ctx.font = `600 11px ${FONT}`;
-      for (const b of showPeople ? boxes : []) {
-        const [x1, y1, x2, y2] = b.box;
-        const color = b.in_zone ? DANGER : ACCENT;
-        ctx.strokeStyle = color;
-        ctx.globalAlpha = state === "predicted" ? 0.8 : 1;
-        ctx.strokeRect(ox + x1 * vw * scale, oy + y1 * vh * scale, (x2 - x1) * vw * scale, (y2 - y1) * vh * scale);
-        // The score is the detector's own, from the nearest analysed frame. The short label keeps small tiles readable.
-        const label = expanded ? `Person #${b.track_id} · ${Math.round(b.score * 100)}%` : `#${b.track_id}`;
-        drawLabel(ctx, label, ox + x1 * vw * scale, oy + y1 * vh * scale, b.in_zone ? "#442b31" : "#173842", b.in_zone ? "#ffb1af" : "#c9f3f9", w);
-      }
+      ctx.globalAlpha = state === "predicted" ? 0.8 : 1;
+      // The score is the detector's own, from the nearest analysed frame.
+      const people = (showPeople ? boxes : []).map(({ box: [x1, y1, x2, y2], score }) => ({ x: ox + x1 * vw * scale, y: oy + y1 * vh * scale, w: (x2 - x1) * vw * scale, h: (y2 - y1) * vh * scale, score }));
+      drawPeople(ctx, people, expanded, w);
       ctx.globalAlpha = 1;
-      return { state, boxes: boxes.length, ageMs };
+      return { state, boxes: boxes.length, ageMs, inZone: boxes.some((b) => b.in_zone) };
     },
     [offsetMs, showPeople, showZones, expanded],
   );
@@ -334,11 +317,13 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
     let frames = 0;
     let windowStart = performance.now();
     let lastState = "none";
+    let lastInZone = false;
     const onFrame = (_now: number, meta: VideoFrameMeta) => {
       lastFrameAtRef.current = performance.now();
       frames += 1;
       const r = draw(meta);
       lastState = r.state;
+      lastInZone = r.inZone;
       if (log) {
         pushBounded(log.frames, {
           receive: performance.timeOrigin + (meta.receiveTime ?? NaN),
@@ -354,7 +339,7 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
       if (elapsed >= 1000) {
         const det = detectionsRef.current;
         const recent = det.filter((d) => d.t > nowMs() - 3000).length / 3;
-        setStats({ fps: (frames * 1000) / elapsed, boxRate: recent, delayMs: percentile(detectionDelayRef.current, 50), overlay: lastState, width: video.videoWidth, height: video.videoHeight });
+        setStats({ fps: (frames * 1000) / elapsed, boxRate: recent, delayMs: percentile(detectionDelayRef.current, 50), overlay: lastState, height: video.videoHeight, inZone: lastInZone });
         frames = 0;
         windowStart = performance.now();
       }
@@ -364,103 +349,96 @@ export default function LiveCameraTile({ cameraId, live, showPeople = true, show
     return () => video.cancelVideoFrameCallback?.(handle);
   }, [phase.kind, draw]);
 
-  const feedState =
-    phase.kind === "playing" ? "live" : phase.kind === "error" ? "offline" : phase.kind === "no-live" || phase.kind === "unreachable" ? null : "connecting";
+  const playing = phase.kind === "playing";
+  // Between automatic retries the camera stays "offline" instead of flickering back to "connecting".
+  const offline = phase.kind === "error" || (phase.kind === "connecting" && downSince !== null);
+  const feedState = playing ? "live" : offline ? "offline" : phase.kind === "no-live" || phase.kind === "unreachable" ? null : "connecting";
   useEffect(() => {
-    if (feedState) onState?.(feedState); // otherwise the camera preview reports its own state
-  }, [feedState, onState]);
+    if (signedIn && feedState) onState?.(feedState); // otherwise the camera preview reports its own state
+  }, [signedIn, feedState, onState]);
 
   if (!signedIn) {
     return (
-      <FeedCard {...view} onExpand={undefined} name={cameraId} badge={{ text: "Signed out", tone: "muted" }} meta="Sign in to see the live camera">
-        <FeedMessage icon={<LogIn size={26} strokeWidth={1.4} />} title="Sign in to see the live camera" />
+      <FeedCard {...view} onExpand={undefined} badge={{ text: "Signed out", tone: "muted" }} meta="Sign in to connect">
+        <FeedMessage
+          icon={<LogIn size={26} strokeWidth={1.4} />}
+          title="Sign in to view this camera"
+          action={<Link href="/login" className="relative z-10 inline-flex h-9 items-center rounded-md bg-ui-solid px-4 text-xs font-semibold text-ui-on-solid">Sign in</Link>}
+        />
       </FeedCard>
     );
   }
-  if (phase.kind === "no-live") return <CameraPreviewCard cameraId={cameraId} {...view} />;
+  if (phase.kind === "no-live") return <CameraPreviewCard {...view} />;
   if (phase.kind === "unreachable") {
     return (
-      <div className="space-y-2" data-testid="live-unreachable">
-        <CameraPreviewCard cameraId={cameraId} {...view} />
-        <p className="px-1 text-[11px] text-ui-muted">
-          Live video is not reachable from this device, so this is the camera preview.{" "}
-          <button
-            type="button"
-            className="text-ui-accent underline underline-offset-2"
-            onClick={() => {
-              setPhase({ kind: "connecting", attempt: 0 });
-              setReconnectKey((k) => k + 1);
-            }}
-          >
-            Try live video
-          </button>
-        </p>
+      <div data-testid="live-unreachable">
+        <CameraPreviewCard
+          {...view}
+          onRetryLive={() => {
+            setDownSince(null);
+            setPhase({ kind: "connecting", attempt: 0 });
+            setReconnectKey((k) => k + 1);
+          }}
+        />
       </div>
     );
   }
 
-  const playing = phase.kind === "playing";
-  const overlayNote =
-    stats.overlay === "stale" ? "Boxes hidden: detection is behind" : stats.overlay === "predicted" ? "Boxes estimated between detections" : null;
-  const modeSelect = (
-    <label className="flex items-center">
-      <span className="sr-only">Video mode</span>
-      <select
-        value={mode}
-        onChange={(e) => setMode(e.target.value as Mode)}
-        className="-my-1 h-7 cursor-pointer rounded bg-ui-control px-1.5 text-[11px] text-ui-muted transition-colors hover:text-ui-text"
-        data-testid="live-mode"
-      >
-        <option value="aligned">Boxes aligned</option>
-        <option value="lowest-delay">Lowest delay</option>
-      </select>
-    </label>
-  );
-
+  const overlayNote = stats.overlay === "stale" ? "Detection is catching up" : null;
   return (
     <FeedCard
       {...view}
-      name={cameraId}
-      badge={playing ? { text: "Live", tone: "ok" } : phase.kind === "error" ? { text: "Offline", tone: "danger" } : { text: "Connecting", tone: "muted" }}
-      stamp={now ? `${dayPKT(now).toUpperCase()}  ${clockPKT(now)}  UTC+05:00` : null}
-      metaTone={playing ? "ok" : phase.kind === "error" ? "danger" : "muted"}
+      badge={playing ? { text: "Live", tone: "ok" } : offline ? { text: "Offline", tone: "danger" } : { text: "Connecting", tone: "muted" }}
+      stamp={now ? `${dayPKT(now).toUpperCase()}   ${clockPKT(now)}  UTC+05:00` : null}
       testId="live-camera-tile"
       dataState={feedState ?? undefined}
+      alert={playing && stats.inZone ? "Restricted zone entry" : null}
       aside={
-        expanded ? (
+        expanded && (
           <span className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <span className="text-ui-accent">Detection overlays {showPeople && showZones ? "on" : showPeople || showZones ? "partly on" : "off"}</span>
-            {modeSelect}
+            <span className="text-ui-accent">{overlayNote ?? `Detection overlays ${showPeople && showZones ? "on" : showPeople || showZones ? "partly on" : "off"}`}</span>
+            <label className="flex items-center">
+              <span className="sr-only">Playback</span>
+              <select
+                value={mode}
+                onChange={(e) => setMode(e.target.value as Mode)}
+                className="h-8 cursor-pointer rounded bg-ui-control px-2 text-[11px] text-ui-muted transition-colors hover:text-ui-text max-sm:h-11"
+                data-testid="live-mode"
+              >
+                <option value="aligned">Precise overlays</option>
+                <option value="lowest-delay">Lowest delay</option>
+              </select>
+            </label>
           </span>
-        ) : (
-          modeSelect
         )
       }
-      hint={playing && overlayNote}
       meta={
-        <>
-          {!expanded && playing && <span>Real time ·</span>}
-          {expanded && stats.height > 0 && playing && <span>{stats.width}×{stats.height}</span>}
-          <span data-testid="live-fps">{playing ? `${stats.fps.toFixed(0)} fps` : "—"}</span>
-          <span data-testid="live-box-rate">{expanded ? "" : "· "}boxes {stats.boxRate.toFixed(1)}/s</span>
-          <span>{expanded ? "" : "· "}detections {Number.isFinite(stats.delayMs) ? `${(stats.delayMs / 1000).toFixed(2)} s behind` : "not arriving"}</span>
-          {phase.kind === "error" && (
-            <button type="button" className="underline underline-offset-2" onClick={() => setReconnectKey((k) => k + 1)}>
-              Retry
-            </button>
-          )}
-        </>
+        playing ? (
+          expanded ? (
+            <>
+              {stats.height > 0 && <span>{stats.height}p</span>}
+              <span data-testid="live-fps">{stats.fps.toFixed(0)} fps</span>
+              <span data-testid="detection-delay">{Number.isFinite(stats.delayMs) && stats.boxRate > 0 ? `Detection delay ${(stats.delayMs / 1000).toFixed(1)}s` : "No detection signal"}</span>
+            </>
+          ) : (
+            <span data-testid="live-fps">Real time · {stats.fps.toFixed(0)} fps</span>
+          )
+        ) : offline ? (
+          downSince ? `Disconnected since ${clockPKT(downSince)}` : "No connection"
+        ) : (
+          "Connecting…"
+        )
       }
     >
-      <video ref={videoRef} className="absolute inset-0 h-full w-full object-contain" autoPlay muted playsInline data-testid="live-video" />
+      <video ref={videoRef} className={`absolute inset-0 h-full w-full ${expanded ? "object-contain" : "object-cover"}`} autoPlay muted playsInline data-testid="live-video" />
       <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" data-testid="live-overlay" />
       {!playing && (
-        <div className="absolute inset-0 bg-[#18232d]/85">
-          <FeedMessage
-            icon={phase.kind === "error" ? <AlertCircle size={26} strokeWidth={1.4} /> : <Loader size={24} strokeWidth={1.4} className="animate-spin" />}
-            title={phase.kind === "error" ? "Camera unavailable" : phase.kind === "connecting" && phase.attempt ? "Reconnecting to the live video…" : "Connecting to the live video…"}
-            body={phase.kind === "error" ? phase.message : undefined}
-          />
+        <div className="absolute inset-0 bg-[#18232d]">
+          {offline ? (
+            <CameraUnavailable onRetry={phase.kind === "error" ? () => setReconnectKey((k) => k + 1) : undefined} />
+          ) : (
+            <FeedMessage icon={<Loader size={26} strokeWidth={1.4} className="animate-spin" />} title="Connecting to camera…" />
+          )}
         </div>
       )}
     </FeedCard>

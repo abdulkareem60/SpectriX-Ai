@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
 import { type LiveStream, type StreamStatus, useLiveStream, useStreamStatus } from "@/lib/live";
 import { useIncidents } from "@/lib/useIncidents";
@@ -20,12 +20,14 @@ interface ConsoleData {
   unhandled: ReturnType<typeof useIncidents>;
   /** "3", "100+", or null while the number is not known. */
   newCount: string | null;
+  /** Opens the help dialog. */
+  openHelp: () => void;
 }
 
 const Context = createContext<ConsoleData | null>(null);
 
 /** One live stream and one "new incidents" list for the whole console, so every page shows the same numbers. */
-export function ConsoleDataProvider({ children }: { children: React.ReactNode }) {
+export function ConsoleDataProvider({ onHelp, children }: { onHelp: () => void; children: React.ReactNode }) {
   const live = useLiveStream(LIVE_CAMERAS);
   const streamStatus = useStreamStatus(live);
   const refreshMs = streamStatus === "open" ? REFRESH_WHEN_LIVE_MS : REFRESH_MS;
@@ -33,7 +35,13 @@ export function ConsoleDataProvider({ children }: { children: React.ReactNode })
   const { state } = unhandled;
   const newCount = state.phase === "ready" ? `${state.items.length}${state.nextCursor ? "+" : ""}` : null;
 
-  const value = useMemo(() => ({ live, streamStatus, refreshMs, unhandled, newCount }), [live, streamStatus, refreshMs, unhandled, newCount]);
+  const help = useRef(onHelp);
+  useEffect(() => {
+    help.current = onHelp;
+  });
+  const openHelp = useCallback(() => help.current(), []);
+
+  const value = useMemo(() => ({ live, streamStatus, refreshMs, unhandled, newCount, openHelp }), [live, streamStatus, refreshMs, unhandled, newCount, openHelp]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
