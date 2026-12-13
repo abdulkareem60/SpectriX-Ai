@@ -1,0 +1,52 @@
+"use client";
+
+import Dialog, { CloseButton } from "./Dialog";
+import { setShortcutsEnabled, useShortcutsEnabled } from "@/lib/shortcuts";
+
+const KEYS: [string, string][] = [
+  ["/", "Search incidents"],
+  ["F", "Filters"],
+  ["Enter", "Review newest"],
+  ["1–8", "Review that row"],
+  ["↓ ↑", "Move between rows"],
+  ["R", "Review focused row"],
+  ["C", "Clear all filters"],
+  ["?", "Help and shortcuts"],
+  ["Esc", "Close any dialog"],
+];
+
+export default function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const enabled = useShortcutsEnabled();
+  return (
+    <Dialog open={open} onClose={onClose} label="Help and shortcuts" className="w-[358px]">
+      <div className="relative p-5">
+        <CloseButton onClick={onClose} />
+        <h2 className="pr-14 text-[21px] font-semibold leading-[30px]">Help &amp; shortcuts</h2>
+        <h3 className="mt-4 text-xs font-semibold text-ui-muted">Keyboard, on the Incidents page</h3>
+        <dl className="mt-2 grid grid-cols-[64px_1fr] gap-y-2 text-xs">
+          {KEYS.map(([key, what]) => (
+            <div key={key} className="contents">
+              <dt>
+                <kbd className="rounded bg-ui-control px-1.5 py-0.5 font-sans font-medium">{key}</kbd>
+              </dt>
+              <dd>{what}</dd>
+            </div>
+          ))}
+        </dl>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          onClick={() => setShortcutsEnabled(!enabled)}
+          className="mt-5 flex h-11 w-full items-center justify-between rounded-md bg-ui-control px-3 text-xs font-medium transition-colors hover:bg-ui-control-hover"
+        >
+          Single-key shortcuts
+          <span className={enabled ? "text-ui-ok" : "text-ui-muted"}>{enabled ? "On" : "Off"}</span>
+        </button>
+        <p className="mt-3 text-[11px] leading-[19px] text-ui-muted">
+          Reduced motion is followed from your device settings. Detections are possible incidents until someone reviews them.
+        </p>
+      </div>
+    </Dialog>
+  );
+}

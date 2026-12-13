@@ -24,6 +24,7 @@ export interface DrawnBox {
   track_id: number;
   box: [number, number, number, number];
   in_zone: boolean;
+  score: number; // from the nearest analysed frame, never estimated
 }
 
 export type OverlayState = "interpolated" | "predicted" | "stale" | "none";
@@ -73,10 +74,10 @@ function predictFrom(frames: TimedDetections[], i: number, time: number, opts: O
   const dt = Math.min(time - cur.t, opts.maxPredictMs);
   return cur.people.map((p) => {
     const before = prev?.people.find((q) => q.track_id === p.track_id);
-    if (!before || dt <= 0) return { track_id: p.track_id, box: p.box, in_zone: p.in_zone };
+    if (!before || dt <= 0) return { track_id: p.track_id, box: p.box, in_zone: p.in_zone, score: p.score };
     const span = cur.t - prev!.t;
     const k = 1 + dt / span; // continue the straight line through the last two analysed positions
-    return { track_id: p.track_id, box: lerpBox(before.box, p.box, k), in_zone: p.in_zone };
+    return { track_id: p.track_id, box: lerpBox(before.box, p.box, k), in_zone: p.in_zone, score: p.score };
   });
 }
 
@@ -95,11 +96,11 @@ export function boxesAt(
     const boxes: DrawnBox[] = [];
     for (const p of cur.people) {
       const q = next.people.find((n) => n.track_id === p.track_id);
-      if (q) boxes.push({ track_id: p.track_id, box: lerpBox(p.box, q.box, k), in_zone: k < 0.5 ? p.in_zone : q.in_zone });
-      else if (k < 0.5) boxes.push({ track_id: p.track_id, box: p.box, in_zone: p.in_zone });
+      if (q) boxes.push({ track_id: p.track_id, box: lerpBox(p.box, q.box, k), in_zone: k < 0.5 ? p.in_zone : q.in_zone, score: k < 0.5 ? p.score : q.score });
+      else if (k < 0.5) boxes.push({ track_id: p.track_id, box: p.box, in_zone: p.in_zone, score: p.score });
     }
     for (const q of next.people) {
-      if (k >= 0.5 && !cur.people.some((p) => p.track_id === q.track_id)) boxes.push({ track_id: q.track_id, box: q.box, in_zone: q.in_zone });
+      if (k >= 0.5 && !cur.people.some((p) => p.track_id === q.track_id)) boxes.push({ track_id: q.track_id, box: q.box, in_zone: q.in_zone, score: q.score });
     }
     return { boxes, state: "interpolated", ageMs: age };
   }

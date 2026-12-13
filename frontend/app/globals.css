@@ -18,6 +18,29 @@
   --fg3: #6b7888;
   --brand: #0b7f73;
   --float: 0 16px 48px rgba(16, 28, 44, 0.1);
+
+  /* Operator console (Figma "SpectriX AI"). The design is dark only: these light values are derived from it. */
+  --ui-page: #f1f5f9;
+  --ui-side: #ffffff;
+  --ui-panel: #ffffff;
+  --ui-control: #e6edf4;
+  --ui-control-hover: #d8e2ec;
+  --ui-active: #d8f1f6;
+  --ui-line: #d3dde8;
+  --ui-text: #0f1c28;
+  --ui-muted: #4a5c6f;
+  --ui-dim: #5a6b7d;
+  --ui-accent: #0a6c7e;
+  --ui-ok: #0b6e49;
+  --ui-ok-bg: #dcf5ea;
+  --ui-danger: #b3261e;
+  --ui-danger-text: #8f1d18;
+  --ui-danger-bg: #fbe4e3;
+  --ui-danger-line: #efb5b2;
+  --ui-warn: #845400;
+  --ui-warn-bg: #fdf0d5;
+  --ui-warn-line: #dcb96f;
+  --ui-fresh: #f4ecee;
 }
 
 .dark {
@@ -33,6 +56,29 @@
   --fg3: #7f8c9c;
   --brand: #27c6b5;
   --float: 0 16px 48px rgba(0, 0, 0, 0.4);
+
+  /* Values taken from the Figma file, except --ui-dim: the design's #62758b is below 4.5:1 on these panels. */
+  --ui-page: #0b1017;
+  --ui-side: #0e151f;
+  --ui-panel: #121c28;
+  --ui-control: #1b2a38;
+  --ui-control-hover: #243648;
+  --ui-active: #1a303c;
+  --ui-line: #263342;
+  --ui-text: #e9eff6;
+  --ui-muted: #8e9eb1;
+  --ui-dim: #7b8da2;
+  --ui-accent: #65d9e8;
+  --ui-ok: #65dbad;
+  --ui-ok-bg: #10251f;
+  --ui-danger: #ff8a8a;
+  --ui-danger-text: #ffb1af;
+  --ui-danger-bg: #30232b;
+  --ui-danger-line: #493039;
+  --ui-warn: #f1c46f;
+  --ui-warn-bg: #332a1d;
+  --ui-warn-line: #6d5731;
+  --ui-fresh: #1b202b;
 }
 
 @theme inline {
@@ -51,6 +97,30 @@
   --color-navy: #101c2c;
   --color-teal: #27c6b5;
 
+  --color-ui-page: var(--ui-page);
+  --color-ui-side: var(--ui-side);
+  --color-ui-panel: var(--ui-panel);
+  --color-ui-control: var(--ui-control);
+  --color-ui-control-hover: var(--ui-control-hover);
+  --color-ui-active: var(--ui-active);
+  --color-ui-line: var(--ui-line);
+  --color-ui-text: var(--ui-text);
+  --color-ui-muted: var(--ui-muted);
+  --color-ui-dim: var(--ui-dim);
+  --color-ui-accent: var(--ui-accent);
+  --color-ui-ok: var(--ui-ok);
+  --color-ui-ok-bg: var(--ui-ok-bg);
+  --color-ui-danger: var(--ui-danger);
+  --color-ui-danger-text: var(--ui-danger-text);
+  --color-ui-danger-bg: var(--ui-danger-bg);
+  --color-ui-danger-line: var(--ui-danger-line);
+  --color-ui-warn: var(--ui-warn);
+  --color-ui-warn-bg: var(--ui-warn-bg);
+  --color-ui-warn-line: var(--ui-warn-line);
+  --color-ui-fresh: var(--ui-fresh);
+  --color-ui-solid: #65d9e8; /* main button, same in both themes */
+  --color-ui-on-solid: #10262f;
+
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
@@ -68,4 +138,35 @@ body {
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+/* Operator console */
+.console {
+  font-family: var(--font-inter), var(--font-sans);
+}
+
+.dark .console {
+  color-scheme: dark; /* scrollbars, selects and other browser-drawn parts */
+}
+
+.console :focus-visible {
+  outline-color: var(--ui-accent);
+}
+
+.console dialog::backdrop {
+  background: rgb(4 8 13 / 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .console *,
+  .console *::before,
+  .console *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

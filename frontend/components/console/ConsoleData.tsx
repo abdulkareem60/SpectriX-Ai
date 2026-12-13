@@ -1,0 +1,44 @@
+"use client";
+
+import { createContext, useContext, useMemo } from "react";
+import { PREVIEW_CAMERA_ID } from "@/lib/config";
+import { type LiveStream, type StreamStatus, useLiveStream, useStreamStatus } from "@/lib/live";
+import { useIncidents } from "@/lib/useIncidents";
+
+// Alerts are pushed over the live stream as soon as they are stored; the periodic refresh is only a safety net
+// (and the fallback while the stream is reconnecting).
+const REFRESH_MS = 15_000;
+const REFRESH_WHEN_LIVE_MS = 60_000;
+const LIVE_CAMERAS = PREVIEW_CAMERA_ID ? [PREVIEW_CAMERA_ID] : [];
+const NEW_COUNT_LIMIT = 100; // API maximum page size
+
+interface ConsoleData {
+  live: LiveStream | null;
+  streamStatus: StreamStatus;
+  refreshMs: number;
+  /** Incidents nobody has acknowledged yet (newest 100). */
+  unhandled: ReturnType<typeof useIncidents>;
+  /** "3", "100+", or null while the number is not known. */
+  newCount: string | null;
+}
+
+const Context = createContext<ConsoleData | null>(null);
+
+/** One live stream and one "new incidents" list for the whole console, so every page shows the same numbers. */
+export function ConsoleDataProvider({ children }: { children: React.ReactNode }) {
+  const live = useLiveStream(LIVE_CAMERAS);
+  const streamStatus = useStreamStatus(live);
+  const refreshMs = streamStatus === "open" ? REFRESH_WHEN_LIVE_MS : REFRESH_MS;
+  const unhandled = useIncidents({ limit: NEW_COUNT_LIMIT, status: "new", refreshMs, live });
+  const { state } = unhandled;
+  const newCount = state.phase === "ready" ? `${state.items.length}${state.nextCursor ? "+" : ""}` : null;
+
+  const value = useMemo(() => ({ live, streamStatus, refreshMs, unhandled, newCount }), [live, streamStatus, refreshMs, unhandled, newCount]);
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+export function useConsoleData(): ConsoleData {
+  const ctx = useContext(Context);
+  if (!ctx) throw new Error("useConsoleData must be used inside <ConsoleDataProvider>.");
+  return ctx;
+}

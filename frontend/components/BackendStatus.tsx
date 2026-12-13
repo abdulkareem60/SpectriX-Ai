@@ -25,18 +25,15 @@ export default function BackendStatus() {
     };
   }, []);
 
-  let dot = "bg-slate-400";
+  let dot = "bg-ui-dim";
   let label = "API: checking…";
-  let tone = "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300";
   let title = "Checking GET /health";
   if (health?.ok) {
-    dot = "bg-green-500";
+    dot = "bg-ui-ok";
     label = "API connected";
-    tone = "border-green-500/40 text-green-700 dark:text-green-400";
     title = "GET /health answered OK, including its storage check.";
   } else if (health) {
-    dot = "bg-red-500";
-    tone = "border-red-500/40 text-red-700 dark:text-red-400";
+    dot = "bg-ui-danger";
     title = health.error.message;
     label =
       health.error.kind === "config"
@@ -53,9 +50,9 @@ export default function BackendStatus() {
       role="status"
       title={title}
       data-testid="backend-status"
-      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold ${tone}`}
+      className={`inline-flex items-center gap-2 text-xs ${health && !health.ok ? "text-ui-danger" : "text-ui-muted"}`}
     >
-      <span className={`h-2 w-2 rounded-full ${dot}`} />
+      <span className={`size-1.5 shrink-0 rounded-full ${dot}`} />
       {label}
     </span>
   );

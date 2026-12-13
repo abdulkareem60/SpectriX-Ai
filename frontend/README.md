@@ -10,8 +10,9 @@ The browser never holds worker credentials. The worker's `X-Worker-Key` stays in
 |---|---|---|
 | `/` | Anyone | Landing page. Shows "Operator sign in", or "Open dashboard" when signed in |
 | `/login` | Anyone | Operator sign-in with Firebase Auth. There is no sign-up: an administrator creates accounts and sets their `role` claim |
-| `/dashboard` | Operators | Monitoring dashboard: API status, new-incident count, recent incidents |
-| `/incidents` | Operators | Incident list with status filter and paging |
+| `/dashboard` | Operators | Live monitoring: camera tiles, counters, recent incidents. `?camera=<id>` opens the expanded camera |
+| `/incidents` | Operators | Incident list with filters (camera, date, status), search in loaded incidents, paging, and the review dialog (snapshot, acknowledge with a note) |
+| `/zones` | Operators (changes: supervisor, admin) | Zone editor: draw, reshape, rename and switch zones on or off over the latest camera preview |
 | `/settings` | Operators | Placeholder |
 
 The console pages live in the `app/(console)/` route group, which adds the sidebar and header. Logout signs out of Firebase and returns to `/login`.
@@ -27,10 +28,11 @@ The console pages live in the `app/(console)/` route group, which adds the sideb
 | Landing page and sign-in illustration | **Static.** Labelled "Illustration"; planned features are marked "Planned" |
 | Header: API status | Real: `GET /health`, every 15 s. Shows API connectivity only, not camera status |
 | Dashboard: New incidents | Real: `GET /v1/incidents?status=new&limit=100` ("100+" when there are more) |
-| Dashboard: Recent Activity | Real: latest 6 incidents, refreshed every 15 s |
-| Incidents page | Real: `GET /v1/incidents`, status filter, "Load more" with `next_cursor` |
-| Dashboard: Camera preview | Real: `GET /v1/cameras/{NEXT_PUBLIC_PREVIEW_CAMERA_ID}/preview` about every second. Shows the latest frame the worker analysed, with zones and boxes. States: **Waiting** (no frame yet), **Updating**, **Stale** (no new frame for over 10 s, by the API's clock; image dimmed), **Unavailable** (request failed; image dimmed). Paused while the tab is hidden |
-| Other camera tiles, cameras online, zone count | **Sample / not available.** The API has no camera list, camera-status or zone-listing endpoint yet, so these are labelled and never shown as live |
+| Dashboard: Recent incidents | Real: latest 5 incidents, updated by the live stream (and every 15 s while it reconnects) |
+| Incidents page | Real: `GET /v1/incidents` with filters, "Load more" with `next_cursor`; `POST /v1/incidents/{id}/acknowledge` |
+| Zones page | Real: `GET /v1/cameras/{id}/zones`, `PUT /v1/cameras/{id}/zones/{zone_id}`; "watched by the worker" comes from the live detections |
+| Dashboard: Camera preview | Real: `GET /v1/cameras/{NEXT_PUBLIC_PREVIEW_CAMERA_ID}/preview` about every second. Shows the latest frame the worker analysed, with zones and boxes. States: **Waiting** (no frame yet), **Preview · 1s**, **Stale** (no new frame for over 10 s, by the API's clock; image dimmed), **Offline** (request failed; image dimmed). Paused while the tab is hidden |
+| Other camera tiles | **Sample.** The API has no camera list or camera-status endpoint yet, so these are labelled and never shown as live. The counters cover only the configured camera |
 
 Each incident view has separate loading, empty, sign-in required, wrong-role (403), session-rejected (401) and API error states. A failed request never shows old data as current.
 

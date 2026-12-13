@@ -5,10 +5,10 @@ interface StatusBadgeProps {
 }
 
 const statusStyles: Record<string, string> = {
-  NEW: "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/40",
-  ACKNOWLEDGED: "bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/40",
-  SAMPLE: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40",
-  UNKNOWN: "bg-slate-600/20 text-slate-500 dark:text-slate-400 border border-slate-600/40",
+  NEW: "bg-ui-danger-bg text-ui-danger",
+  ACKNOWLEDGED: "bg-ui-ok-bg text-ui-ok",
+  SAMPLE: "bg-ui-warn-bg text-ui-warn",
+  UNKNOWN: "bg-ui-control text-ui-muted",
 };
 
 export default function StatusBadge({ status }: StatusBadgeProps) {
@@ -17,7 +17,7 @@ export default function StatusBadge({ status }: StatusBadgeProps) {
 
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-widest uppercase ${classes}`}
+      className={`inline-flex items-center rounded px-2 py-1 text-[10px] font-semibold uppercase leading-3 ${classes}`}
     >
       {status}
     </span>

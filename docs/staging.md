@@ -88,7 +88,7 @@ $env:GOOGLE_APPLICATION_CREDENTIALS = "C:\path\to\service-account-key.json"
 .venv\Scripts\python scripts\create_staging_user.py --project <staging-project-id> --email <login-email>
 Remove-Item Env:GOOGLE_APPLICATION_CREDENTIALS
 ```
-It asks for the password and never prints it. Use a random password of at least 20 characters from a password manager, share it with the team through that manager, and never put it in the repository, README or chat. Do not reuse `local-dev-only-password`: that one is public. The role is `supervisor`, so everyone can save zones once the zone editor exists. Delete the key file when you are done.
+It asks for the password and never prints it. Use a random password of at least 20 characters from a password manager, share it with the team through that manager, and never put it in the repository, README or chat. Do not reuse `local-dev-only-password`: that one is public. The role is `supervisor`, so everyone can save zones on the website's **Zones** page. Delete the key file when you are done.
 
 **Save the starter zone, before any worker starts.** A worker that starts in API mode with no zones saved raises no alerts:
 ```powershell
@@ -134,4 +134,4 @@ If the website shows an API error right after a quiet period, wait a minute: the
 
 ## Not part of staging yet
 
-A page for drawing zones (zones are saved by the script or the API for now), live video for people on other computers (it plays only on the laptop that runs the camera relay; everyone else gets about one picture per second, see [`live-video.md`](live-video.md)), and automatic API deploys.
+Live video for people on other computers (it plays only on the laptop that runs the camera relay; everyone else gets about one picture per second, see [`live-video.md`](live-video.md)), and automatic API deploys.

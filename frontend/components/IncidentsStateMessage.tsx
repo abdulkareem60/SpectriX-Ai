@@ -16,14 +16,14 @@ export default function IncidentsStateMessage({ state, onRetry }: Props) {
 
   if (state.phase === "loading") {
     return (
-      <Panel icon={<Loader size={20} className="animate-spin text-slate-400" />} title="Loading incidents…" testId="incidents-loading" />
+      <Panel icon={<Loader size={20} className="animate-spin text-ui-muted" />} title="Loading incidents…" testId="incidents-loading" />
     );
   }
 
   if (state.phase === "config-error") {
     return (
       <Panel
-        icon={<AlertCircle size={20} className="text-red-500" />}
+        icon={<AlertCircle size={20} className="text-ui-danger" />}
         title="The dashboard is not configured"
         body={`${state.problems.join(" ")} See frontend/README.md.`}
         testId="incidents-config-error"
@@ -34,7 +34,7 @@ export default function IncidentsStateMessage({ state, onRetry }: Props) {
   if (state.phase === "signed-out") {
     return (
       <Panel
-        icon={<LogIn size={20} className="text-cyan-500" />}
+        icon={<LogIn size={20} className="text-ui-accent" />}
         title="Sign in required"
         body="Sign in with an operator account to see incidents."
         action={<LinkButton href="/login">Sign in</LinkButton>}
@@ -47,7 +47,7 @@ export default function IncidentsStateMessage({ state, onRetry }: Props) {
   if (error.kind === "unauthenticated") {
     return (
       <Panel
-        icon={<LogIn size={20} className="text-amber-500" />}
+        icon={<LogIn size={20} className="text-ui-warn" />}
         title="Sign in again"
         body={`The API did not accept your sign-in: ${error.message}`}
         action={<Button onClick={() => void signOut()}>Sign out and sign in again</Button>}
@@ -58,7 +58,7 @@ export default function IncidentsStateMessage({ state, onRetry }: Props) {
   if (error.kind === "forbidden") {
     return (
       <Panel
-        icon={<ShieldOff size={20} className="text-amber-500" />}
+        icon={<ShieldOff size={20} className="text-ui-warn" />}
         title="No access to incidents"
         body={`${error.message} Ask an admin to give your account the operator, supervisor or admin role.`}
         testId="incidents-forbidden"
@@ -67,7 +67,7 @@ export default function IncidentsStateMessage({ state, onRetry }: Props) {
   }
   return (
     <Panel
-      icon={<AlertCircle size={20} className="text-red-500" />}
+      icon={<AlertCircle size={20} className="text-ui-danger" />}
       title="Could not load incidents"
       body={error.status ? `${error.message} (HTTP ${error.status})` : error.message}
       action={<Button onClick={onRetry}>Retry</Button>}
@@ -80,15 +80,15 @@ function Panel(props: { icon: React.ReactNode; title: string; body?: string; act
   return (
     <div data-testid={props.testId} role="status" className="flex flex-col items-center justify-center gap-2 p-6 text-center">
       {props.icon}
-      <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{props.title}</p>
-      {props.body && <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm break-words">{props.body}</p>}
+      <p className="text-sm font-semibold text-ui-text">{props.title}</p>
+      {props.body && <p className="text-xs text-ui-muted max-w-sm break-words">{props.body}</p>}
       {props.action && <div className="mt-2">{props.action}</div>}
     </div>
   );
 }
 
 const buttonClass =
-  "inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500";
+  "inline-flex h-10 items-center rounded-md bg-ui-control px-4 text-xs font-medium text-ui-text transition-colors hover:bg-ui-control-hover";
 
 function Button({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (

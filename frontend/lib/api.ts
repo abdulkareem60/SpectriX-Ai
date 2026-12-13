@@ -1,4 +1,5 @@
-import type { ApiErrorBody, IncidentList, IncidentStatus } from "@/types/incident";
+import type { ApiErrorBody, Incident, IncidentList, IncidentStatus } from "@/types/incident";
+import type { Zone } from "@/types/zone";
 import { API_BASE_URL } from "./config";
 
 /**
@@ -29,17 +30,24 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof err?.code === "string" && typeof err?.message === "string";
 }
 
-type RequestInit_ = { token?: string; signal?: AbortSignal; accept?: string };
+type RequestInit_ = { token?: string; signal?: AbortSignal; accept?: string; method?: "GET" | "POST" | "PUT"; json?: unknown };
 
-/** Sends a GET to the API. Throws ApiError("config" | "network"); HTTP errors are left to the caller. */
+/** Sends a request (GET unless stated) to the API. Throws ApiError("config" | "network"); HTTP errors are left to the caller. */
 async function send(path: string, init: RequestInit_ = {}): Promise<Response> {
   if (!API_BASE_URL) {
     throw new ApiError("config", "The API address is not configured. Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local.");
   }
   const headers: Record<string, string> = { Accept: init.accept ?? "application/json" };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
+  if (init.json !== undefined) headers["Content-Type"] = "application/json";
   try {
-    return await fetch(`${API_BASE_URL}${path}`, { headers, cache: "no-store", signal: init.signal });
+    return await fetch(`${API_BASE_URL}${path}`, {
+      method: init.method ?? "GET",
+      headers,
+      body: init.json === undefined ? undefined : JSON.stringify(init.json),
+      cache: "no-store",
+      signal: init.signal,
+    });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(
@@ -83,6 +91,8 @@ export async function checkHealth(signal?: AbortSignal): Promise<HealthResult> {
 export interface IncidentQuery {
   status?: IncidentStatus;
   camera_id?: string;
+  occurred_from?: string; // RFC 3339 with offset, inclusive
+  occurred_to?: string; // RFC 3339 with offset, inclusive
   limit?: number; // 1–100, API default 25
   cursor?: string | null;
 }
@@ -92,6 +102,8 @@ export async function listIncidents(token: string, query: IncidentQuery = {}, si
   const params = new URLSearchParams();
   if (query.status) params.set("status", query.status);
   if (query.camera_id) params.set("camera_id", query.camera_id);
+  if (query.occurred_from) params.set("occurred_from", query.occurred_from);
+  if (query.occurred_to) params.set("occurred_to", query.occurred_to);
   if (query.limit) params.set("limit", String(query.limit));
   if (query.cursor) params.set("cursor", query.cursor);
   const qs = params.toString();
@@ -101,6 +113,40 @@ export async function listIncidents(token: string, query: IncidentQuery = {}, si
     throw new ApiError("bad_response", "The incident list from the API is not in the expected {items, next_cursor} shape.");
   }
   return { items: body.items, next_cursor: typeof body.next_cursor === "string" ? body.next_cursor : null };
+}
+
+/**
+ * POST /v1/incidents/{id}/acknowledge (operator ID token required). The API records who and when. Repeating it is
+ * harmless: the first acknowledgement and its note are kept, so use the returned incident, not what was sent.
+ */
+export async function acknowledgeIncident(token: string, incidentId: string, note: string): Promise<Incident> {
+  const body = (await request(`/v1/incidents/${encodeURIComponent(incidentId)}/acknowledge`, {
+    token,
+    method: "POST",
+    json: { note: note.trim() || null },
+  })) as Partial<Incident> | null;
+  if (body?.id !== incidentId || body.status !== "acknowledged") {
+    throw new ApiError("bad_response", "The API did not confirm the acknowledgement.");
+  }
+  return body as Incident;
+}
+
+/** GET /v1/cameras/{id}/zones (operator ID token required): every current zone on the camera, enabled or not. */
+export async function listZones(token: string, cameraId: string, signal?: AbortSignal): Promise<Zone[]> {
+  const body = (await request(`/v1/cameras/${encodeURIComponent(cameraId)}/zones`, { token, signal })) as { zones?: unknown } | null;
+  if (!Array.isArray(body?.zones)) throw new ApiError("bad_response", "The zone list from the API is not in the expected shape.");
+  return body.zones as Zone[];
+}
+
+/**
+ * PUT /v1/cameras/{id}/zones/{zoneId} (supervisor or admin). `version` must be 1 for a new zone, or the loaded version
+ * plus one; anything else is refused with code "version_conflict", so nobody overwrites another person's change.
+ */
+export async function saveZone(token: string, zone: Zone): Promise<Zone> {
+  const path = `/v1/cameras/${encodeURIComponent(zone.camera_id)}/zones/${encodeURIComponent(zone.zone_id)}`;
+  const body = (await request(path, { token, method: "PUT", json: zone })) as Partial<Zone> | null;
+  if (body?.zone_id !== zone.zone_id || body.version !== zone.version) throw new ApiError("bad_response", "The API did not confirm the saved zone.");
+  return body as Zone;
 }
 
 export type CameraPreviewResult =

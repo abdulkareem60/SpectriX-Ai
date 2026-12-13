@@ -1,91 +1,86 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Monitor, AlertTriangle, Settings, LogOut, Eye } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { CircleHelp, Eye, Hexagon, LayoutGrid, Monitor, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import { useConsoleData } from "./console/ConsoleData";
+import { PREVIEW_CAMERA_ID } from "@/lib/config";
 
 const navItems = [
-  { label: "Live Monitoring", href: "/dashboard", icon: Monitor },
-  { label: "Incidents", href: "/incidents", icon: AlertTriangle },
-  { label: "Settings", href: "/settings", icon: Settings },
+  { label: "Dashboard", href: "/dashboard", icon: LayoutGrid },
+  { label: "Incidents", href: "/incidents", icon: TriangleAlert },
+  { label: "Zones", href: "/zones", icon: Hexagon },
+  { label: "Settings", href: "/settings", icon: SlidersHorizontal },
 ];
 
-export default function Sidebar() {
+/** Sidebar content. Shown in the fixed column on wide screens and in the menu drawer on smaller ones. */
+export default function Sidebar({ onNavigate, onHelp }: { onNavigate?: () => void; onHelp: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { state, signOut } = useAuth();
-
-  const handleLogout = async () => {
-    await signOut();
-    router.push("/login");
-  };
+  const { state: auth } = useAuth();
+  const { newCount, streamStatus } = useConsoleData();
+  const signedIn = auth.status === "signed-in";
+  const connected = signedIn && streamStatus === "open";
 
   return (
-    <aside
-      className="flex flex-col w-60 shrink-0 h-screen sticky top-0
-                 bg-[#0a0f1e] border-r border-slate-800 z-20"
-    >
-      {/* Branding */}
-      <Link href="/" className="flex items-center gap-3 px-5 py-5 border-b border-slate-800">
-        <div
-          className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-cyan-500/15 border border-cyan-500/40
-                     shadow-[0_0_12px_rgba(34,211,238,0.25)]"
-        >
-          <Eye size={18} className="text-cyan-400" />
-        </div>
-        <div>
-          <span className="block text-sm font-bold tracking-wide text-white">
-            SpectriX Ai
-          </span>
-          <span className="block text-[10px] text-slate-400 tracking-widest uppercase">
-            Surveillance Dashboard
-          </span>
-        </div>
+    <div className="flex h-full min-h-[560px] flex-col bg-ui-side px-3 pb-5">
+      <Link href="/" onClick={onNavigate} className="flex h-[76px] shrink-0 items-center gap-2.5 px-1.5">
+        <span className="flex size-8 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15">
+          <Eye size={17} className="text-ui-accent" />
+        </span>
+        <span className="text-lg font-semibold tracking-tight">SpectriX Ai</span>
       </Link>
 
-      {/* Nav links */}
-      <nav className="flex-1 px-3 py-4 space-y-1">
+      <p className="mt-7 px-2.5 text-[10px] font-semibold text-ui-dim">WORKSPACE</p>
+      <nav aria-label="Main" className="mt-3 space-y-[7px]">
         {navItems.map(({ label, href, icon: Icon }) => {
-          const isActive = pathname === href || pathname.startsWith(`${href}/`);
-
+          const active = pathname === href || pathname.startsWith(`${href}/`);
+          const count = href === "/incidents" && newCount && newCount !== "0" ? newCount : null;
           return (
             <Link
               key={href}
               href={href}
-              className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150
-                ${
-                  isActive
-                    ? "bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.12)]"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
-                }`}
+              onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
+              className={`flex h-11 items-center gap-3 rounded-lg px-3 text-[13px] transition-colors ${
+                active ? "bg-ui-active font-semibold text-ui-accent" : "font-medium text-ui-muted hover:bg-ui-control hover:text-ui-text"
+              }`}
             >
-              <span className="flex items-center gap-3">
-                <Icon size={16} className="shrink-0" />
-                {label}
-              </span>
-              {isActive && (
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.8)]" />
+              <Icon size={20} strokeWidth={1.7} className="shrink-0" />
+              {label}
+              {count && (
+                <span className="ml-auto rounded-[5px] bg-ui-danger-bg px-2 py-1 text-[11px] font-semibold leading-[14px] text-ui-danger">
+                  {count}
+                  <span className="sr-only"> new</span>
+                </span>
               )}
             </Link>
           );
         })}
       </nav>
 
-      {/* Logout */}
-      <div className={`px-3 py-4 border-t border-slate-800 ${state.status === "signed-in" ? "" : "invisible"}`}>
+      <div className="mt-auto pt-6">
+        {/* Says only what is known: whether this page receives alerts. The API does not report worker health. */}
+        <div className="mx-1 rounded-lg bg-ui-panel p-3 max-lg:bg-ui-control" role="status">
+          <p className="flex items-center gap-2 text-xs font-medium">
+            {connected ? <ShieldCheck size={18} strokeWidth={1.7} className="text-ui-ok" /> : <ShieldAlert size={18} strokeWidth={1.7} className="text-ui-warn" />}
+            {connected ? "Live alerts on" : signedIn ? "Reconnecting…" : "Not signed in"}
+          </p>
+          <p className="mt-2 truncate text-[11px] text-ui-muted">{PREVIEW_CAMERA_ID || "No camera set"}</p>
+          <p className="mt-1 text-[10px] text-ui-dim">All times UTC+05:00 (PKT)</p>
+        </div>
         <button
           type="button"
-          onClick={() => void handleLogout()}
-          className="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-medium
-                     text-slate-400 hover:text-red-400 hover:bg-red-900/20
-                     border border-transparent transition-all duration-150"
+          onClick={onHelp}
+          className="mt-4 flex h-11 w-full items-center gap-3 rounded-lg px-3 text-xs text-ui-muted transition-colors hover:bg-ui-control hover:text-ui-text"
         >
-          <LogOut size={16} className="shrink-0" />
-          Logout
+          <CircleHelp size={20} strokeWidth={1.7} /> Help &amp; shortcuts
         </button>
+        <p className="mx-1 mt-3 flex items-center gap-2 border-t border-ui-line pl-2 pt-4 text-[10px] text-ui-dim">
+          <Monitor size={18} strokeWidth={1.7} />
+          {signedIn && auth.role ? `${auth.role[0].toUpperCase()}${auth.role.slice(1)} workspace` : "Workspace"}
+        </p>
       </div>
-    </aside>
+    </div>
   );
 }
