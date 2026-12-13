@@ -31,6 +31,9 @@ class ZoneService:
                            "Reload the zone and apply your change again.",
                            details={"current_version": c.current, "expected_version": expected}) from None
 
+    def list(self, camera_id: str) -> list[ZoneV1]:
+        return self._repo.list_current(camera_id)
+
     def list_for_worker(self, camera_id: str) -> list[ZoneV1]:
         return self._repo.list_current(camera_id)
 

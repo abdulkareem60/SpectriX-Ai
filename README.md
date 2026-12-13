@@ -119,6 +119,7 @@ All errors use `{"error": {"code", "message", "details?"}}`. Timestamps are UTC;
 | `GET /v1/incidents/{id}` | Operator | One incident |
 | `POST /v1/incidents/{id}/acknowledge` | Operator | Body `{"note"?: string ≤ 500}`. Repeating it keeps the first acknowledgement |
 | `PUT /v1/cameras/{camera_id}/zones/{zone_id}` | Zone editor (supervisor, admin) | Body: a zone v1. Version 1 creates (`201`), the next version updates (`200`), any other version gives `409 version_conflict`. Every version is kept |
+| `GET /v1/cameras/{camera_id}/zones` | Operator | `{"camera_id", "zones": [...]}`: every current zone on the camera, enabled or not (zone editor); empty list if none |
 | `GET /v1/cameras/{camera_id}/zones/{zone_id}` | Operator | The current zone, or `404 zone_not_found` |
 | `GET /v1/worker/cameras/{camera_id}/zones` | Vision worker (`X-Worker-Key`) | Every current zone on the camera (the worker uses the enabled ones); empty list if none |
 | `PUT /v1/worker/cameras/{camera_id}/preview` | Vision worker (`X-Worker-Key`) | Raw `image/jpeg` body (≤ 512 KB) with optional `X-Captured-At`. Replaces the camera's latest preview frame, kept in memory only. `204` |

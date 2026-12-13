@@ -144,6 +144,32 @@ def test_editor_role_must_also_be_an_operator_role(client, settings) -> None:
     assert put(client, zone(), headers={"Authorization": "Bearer viewer-token"}).status_code == 403
 
 
+# --- list endpoint (zone editor) -----------------------------------------------------------------------
+
+LIST_URL = "/v1/cameras/cam-demo-plaza/zones"
+
+
+def test_operator_lists_current_zones_of_one_camera(client) -> None:
+    put(client, zone())
+    put(client, zone(version=2, name="Renamed"))
+    put(client, zone(zone_id="zone-a-door", name="Door", enabled=False), url=f"{LIST_URL}/zone-a-door")
+    put(client, zone(camera_id="cam-other"), url="/v1/cameras/cam-other/zones/zone-south-lawn")
+    r = client.get(LIST_URL, headers=OPERATOR)
+    assert r.status_code == 200
+    assert r.json() == {"camera_id": "cam-demo-plaza",
+                        "zones": [zone(zone_id="zone-a-door", name="Door", enabled=False), zone(version=2, name="Renamed")]}
+
+
+def test_list_is_empty_for_camera_without_zones(client) -> None:
+    r = client.get("/v1/cameras/cam-unknown/zones", headers=OPERATOR)
+    assert r.status_code == 200 and r.json() == {"camera_id": "cam-unknown", "zones": []}
+
+
+@pytest.mark.parametrize("headers", [{}, WORKER])
+def test_list_needs_a_signed_in_operator(client, headers) -> None:
+    assert client.get(LIST_URL, headers=headers).status_code == 401
+
+
 # --- worker read endpoint -----------------------------------------------------------------------------
 
 WORKER_URL = "/v1/worker/cameras/cam-demo-plaza/zones"

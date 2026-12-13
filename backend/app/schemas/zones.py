@@ -66,6 +66,13 @@ class ZoneV1(BaseModel):
         return polygon_area([(p.x, p.y) for p in self.points])
 
 
+class ZoneList(BaseModel):
+    """Every current zone on a camera, enabled or not, sorted by zone_id (for the zone editor)."""
+
+    camera_id: IdStr
+    zones: list[ZoneV1]
+
+
 class WorkerZoneList(BaseModel):
     """What the vision worker receives: every current zone on its camera. The worker uses the enabled ones."""
 

@@ -23,7 +23,7 @@ from ..repositories.base import IncidentRepository
 from ..schemas.events import EventType, IngestResult, VisionEventV1
 from ..schemas.incidents import AcknowledgeRequest, Incident, IncidentFilters, IncidentList, IncidentStatus
 from ..schemas.live import DetectionFrame, LiveVideo
-from ..schemas.zones import WorkerZoneList, ZoneV1
+from ..schemas.zones import WorkerZoneList, ZoneList, ZoneV1
 from ..security import Principal, require_operator, require_worker, require_zone_editor
 from ..services.evidence import EvidenceService, parse_file_name
 from ..services.incidents import IncidentService
@@ -107,6 +107,12 @@ def put_zone(camera_id: CameraId, zone_id: ZoneId, zone: ZoneV1, response: Respo
     if service.save(camera_id, zone_id, zone, editor.uid) == "updated":
         response.status_code = 200
     return zone
+
+
+@v1.get("/cameras/{camera_id}/zones", tags=["zones"], response_model=ZoneList)
+def list_zones(camera_id: CameraId, _: Operator, service: ZoneSvc) -> ZoneList:
+    """Every current zone on the camera, enabled or not (operators only). An unknown camera has no zones (empty list)."""
+    return ZoneList(camera_id=camera_id, zones=service.list(camera_id))
 
 
 @v1.get("/cameras/{camera_id}/zones/{zone_id}", tags=["zones"], response_model=ZoneV1)

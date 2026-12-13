@@ -89,6 +89,7 @@ The limits are also listed in the schema under `x-nigahsense-polygon-rules`, and
 | Request | Who | Result |
 |---|---|---|
 | `PUT /v1/cameras/{camera_id}/zones/{zone_id}` with a zone v1 body | `supervisor` or `admin` (`ZONE_EDITOR_ROLES`) | `201` on create (`version` 1), `200` on update (`version` = current + 1). Returns the saved zone |
+| `GET /v1/cameras/{camera_id}/zones` | Any operator role | `200` with `{"camera_id", "zones": [zone v1, …]}`: every current zone, enabled or not, sorted by `zone_id`; `[]` if none |
 | `GET /v1/cameras/{camera_id}/zones/{zone_id}` | Any operator role | `200` with the current zone, exactly as saved |
 | `GET /v1/worker/cameras/{camera_id}/zones` | Vision worker (`X-Worker-Key` only; user tokens are refused) | `200` with `{"camera_id", "zones": [zone v1, …]}`: every current zone, enabled or not, sorted by `zone_id`; `[]` if none |
 
@@ -103,7 +104,7 @@ How saving works:
   - `404 zone_not_found`: no such zone.
 - **To disable a zone,** save the next version with `"enabled": false`. There is no delete.
 
-The worker reads zones from the API when its config sets `[camera] zones_source = "api"` (see [worker/README.md](../worker/README.md#zones-from-the-api)). Not built yet: listing zones for the editor, and reference-frame snapshots.
+The worker reads zones from the API when its config sets `[camera] zones_source = "api"` (see [worker/README.md](../worker/README.md#zones-from-the-api)). The zone editor (`/zones` in the dashboard) draws on the latest camera preview; storing the reference-frame picture with the zone is not built yet.
 
 ### Decision: zone versions in incidents (later step)
 
