@@ -9,6 +9,7 @@ import StatePanel, { solidButton } from "@/components/StatePanel";
 import ZoneEditor from "@/components/zones/ZoneEditor";
 import ZoneList from "@/components/zones/ZoneList";
 import { MONITORED_CAMERA } from "@/lib/cameras";
+import { LIVE_CAMERAS } from "@/lib/liveControl";
 
 // Shown as a hint only: the API decides (ZONE_EDITOR_ROLES, default supervisor and admin).
 const EDITOR_ROLES = ["supervisor", "admin"];
@@ -52,9 +53,31 @@ function Zones() {
     );
   }
   const canEdit = EDITOR_ROLES.includes(auth.role ?? "");
-  return params.get("camera") === MONITORED_CAMERA.id ? (
-    <ZoneEditor camera={MONITORED_CAMERA} canEdit={canEdit} />
+  // The monitored camera, or one of the phone and laptop cameras of live monitoring (their picture comes from the
+  // GPU worker's preview while they are being monitored).
+  const chosen = [MONITORED_CAMERA, ...LIVE_CAMERAS].find((c) => c.id === params.get("camera"));
+  const monitoredId = MONITORED_CAMERA.id;
+  const others = LIVE_CAMERAS.filter((c) => c.id !== monitoredId);
+  return chosen ? (
+    <ZoneEditor key={chosen.id} camera={chosen} canEdit={canEdit} />
   ) : (
-    <ZoneList camera={MONITORED_CAMERA} canEdit={canEdit} role={auth.role} />
+    <>
+      <ZoneList camera={MONITORED_CAMERA} canEdit={canEdit} role={auth.role} />
+      {others.length > 0 && (
+        <section className="mx-auto max-w-5xl px-4 pb-8 sm:px-7" aria-label="Phone and laptop cameras">
+          <h2 className="text-[15px] font-semibold">Phone and laptop cameras</h2>
+          <p className="mt-1.5 text-xs text-ui-muted">Zones for cameras shared from the dashboard. Start monitoring with the camera shared to get a picture to draw on.</p>
+          <ul className="mt-3 flex flex-wrap gap-2.5">
+            {others.map((c) => (
+              <li key={c.id}>
+                <Link href={`/zones?camera=${c.id}`} className="flex h-10 items-center rounded-md bg-ui-control px-3.5 text-xs font-medium text-ui-text transition-colors hover:bg-ui-control-hover">
+                  {c.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }

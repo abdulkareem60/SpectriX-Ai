@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ArrowLeft, Check, ChevronDown, LayoutGrid, Maximize, PanelRight, VideoOff } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import LiveCameraTile from "@/components/LiveCameraTile";
+import LiveMonitoring from "@/components/live/LiveMonitoring";
+import { LIVE_CONTROL_URL } from "@/lib/liveControl";
 import RecordedTile from "@/components/RecordedTile";
 import StatePanel, { quietButton } from "@/components/StatePanel";
 import { useConsoleData } from "@/components/console/ConsoleData";
@@ -155,6 +157,13 @@ function Dashboard() {
         </div>
       ) : (
         <MonitoringOverview feed={feed} signedIn={auth.status === "signed-in"} streaming={auth.status === "signed-in" && streamStatus === "open"} />
+      )}
+
+      {/* Kept mounted while a camera is expanded, so live video and a shared camera are not dropped. */}
+      {LIVE_CONTROL_URL && (
+        <div className={expanded ? "hidden" : undefined}>
+          <LiveMonitoring />
+        </div>
       )}
 
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
