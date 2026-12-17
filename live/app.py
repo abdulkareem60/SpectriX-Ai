@@ -34,7 +34,7 @@ gpu_image = (
     .pip_install("livekit==1.3.0", "livekit-api==2.0.1", "httpx==0.28.1", "pydantic==2.14.3", "pydantic-settings==2.16.2")
     .env({"YOLO_OFFLINE": "true", "YOLO_CONFIG_DIR": "/tmp", "PYTHONPATH": "/live"})
 )
-web_image = (modal.Image.debian_slim(python_version="3.14").pip_install("fastapi==0.162.2", "livekit-api==2.0.1", "firebase-admin==7.7.0")
+web_image = (modal.Image.debian_slim(python_version="3.14").pip_install("fastapi==0.162.2", "livekit-api==2.0.1", "google-auth==2.63.7", "requests==2.34.2")
              .env({"PYTHONPATH": "/live"}))
 if modal.is_local():
     gpu_image = (gpu_image.add_local_file(WEIGHTS, "/models/model.pt").add_local_dir(WORKER / "nigah_worker", "/live/nigah_worker", ignore=["__pycache__"])
@@ -76,29 +76,35 @@ def monitor(s: dict) -> dict:
         if cur and cur["id"] == s["id"]: store.pop("session", None)
 
 
-@app.function(image=web_image, cpu=0.25, memory=512, region=REGIONS, min_containers=0, max_containers=1, scaledown_window=300)
+# No region limit for this small CPU service: in the Asia/Middle East regions it sometimes waited minutes for a CPU.
+@app.function(image=web_image, cpu=0.25, memory=512, min_containers=0, max_containers=1, scaledown_window=300)
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app()
 def web():
     import asyncio
-    import firebase_admin
+    import google.auth.transport.requests
+    import requests
     import session
     from fastapi import Depends, FastAPI, Header, HTTPException
     from fastapi.middleware.cors import CORSMiddleware
-    from firebase_admin import auth as fb_auth
+    from google.oauth2 import id_token
     from livekit import api as lk
 
-    fb = firebase_admin.initialize_app(credential=None, options={"projectId": FIREBASE_PROJECT}, name="spectrix-live")
+    # Firebase ID tokens are checked against Google's public keys, as firebase-admin does. (firebase-admin itself
+    # looks for Google Cloud credentials first, which do not exist here, and waits about a minute for them.)
+    google_req = google.auth.transport.requests.Request(session=requests.Session())
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     api.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"], max_age=600)
 
-    def operator(authorization: str = Header(default="")) -> dict:
+    def operator(authorization: str = Header(default="")) -> dict:  # runs in a worker thread (blocking key fetch)
         """The same check as the API: a valid Firebase ID token whose `role` claim is an operator role."""
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token:
             raise HTTPException(401, "Sign in required.")
         try:
-            claims = fb_auth.verify_id_token(token, app=fb, check_revoked=False)
+            claims = id_token.verify_firebase_token(token, google_req, audience=FIREBASE_PROJECT, clock_skew_in_seconds=10)
+            if claims.get("iss") != f"https://securetoken.google.com/{FIREBASE_PROJECT}" or not claims.get("sub"):
+                raise ValueError("wrong issuer")
         except Exception:
             raise HTTPException(401, "The sign-in token is invalid or expired.") from None
         if claims.get("role") not in OPERATOR_ROLES:
