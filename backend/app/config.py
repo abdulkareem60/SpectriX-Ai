@@ -1,6 +1,7 @@
 """Application settings, read from environment variables (or backend/.env in development)."""
 
 import os
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -32,6 +33,11 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000"
 
+    # Live video per camera, played in the dashboard with WebRTC (WHEP) from a relay such as MediaMTX:
+    # "cam-phone=http://127.0.0.1:8889/cam-phone/whep,cam-2=https://...". Only the relay's address goes to the
+    # browser, never the camera's own URL or password. Cameras without an entry fall back to the JPEG preview.
+    camera_live_urls: str = ""
+
     # Local development only. Google/Firebase SDKs read these from the process environment.
     firestore_emulator_host: str = ""
     firebase_auth_emulator_host: str = ""
@@ -55,6 +61,18 @@ class Settings(BaseSettings):
 
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def camera_live_url_map(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for item in self.camera_live_urls.split(","):
+            camera_id, sep, url = item.strip().partition("=")
+            if not sep:
+                continue
+            camera_id, url = camera_id.strip(), url.strip()
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", camera_id) or not url.startswith(("http://", "https://")) or "@" in url:
+                raise ValueError(f"CAMERA_LIVE_URLS entry for {camera_id!r} must be <camera_id>=http(s)://<relay>/... without credentials")
+            out[camera_id] = url
+        return out
 
 
 @lru_cache

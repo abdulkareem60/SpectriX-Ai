@@ -5,7 +5,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, Shield, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
+import BrandLogo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -18,13 +19,8 @@ export const links = [
 
 export function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2 whitespace-nowrap font-semibold">
-      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-navy text-teal">
-        <Shield size={18} strokeWidth={1.75} />
-      </span>
-      <span>
-        SpectriX <span className="text-brand">Ai</span>
-      </span>
+    <Link href="/" className="inline-flex h-11 items-center">
+      <BrandLogo className="text-xl" />
     </Link>
   );
 }
@@ -63,6 +59,7 @@ export default function Navbar() {
             type="button"
             onClick={() => setOpen(!open)}
             aria-label="Menu"
+            aria-expanded={open}
             className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-fg lg:hidden"
           >
             {open ? <X size={18} /> : <Menu size={18} />}

@@ -1,0 +1,3 @@
+# Optional: only for [detector] backend = "modal" (detection on a Modal T4 GPU, see docs/live-video.md).
+-r requirements.txt
+modal==1.7.0

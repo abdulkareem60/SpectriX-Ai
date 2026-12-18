@@ -1,25 +1,39 @@
 """HTTP routes. Thin: validate input, check access, call the service."""
 
+import asyncio
+import time
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Header, Path, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime
 
-from ..dependencies import get_incident_service, get_preview_store, get_repository, get_zone_service
+from ..config import Settings, get_settings
+from ..dependencies import (
+    get_evidence_service,
+    get_incident_service,
+    get_live_hub,
+    get_preview_store,
+    get_repository,
+    get_zone_service,
+)
 from ..errors import ApiError, error_body
 from ..repositories.base import IncidentRepository
 from ..schemas.events import EventType, IngestResult, VisionEventV1
 from ..schemas.incidents import AcknowledgeRequest, Incident, IncidentFilters, IncidentList, IncidentStatus
-from ..schemas.zones import WorkerZoneList, ZoneV1
+from ..schemas.live import DetectionFrame, LiveVideo
+from ..schemas.zones import WorkerZoneList, ZoneList, ZoneV1
 from ..security import Principal, require_operator, require_worker, require_zone_editor
+from ..services.evidence import EvidenceService, parse_file_name
 from ..services.incidents import IncidentService
+from ..services.live import LiveHub, sse
 from ..services.previews import PreviewStore
 from ..services.zones import ZoneService
 
 Service = Annotated[IncidentService, Depends(get_incident_service)]
 Operator = Annotated[Principal, Depends(require_operator)]
+Hub = Annotated[LiveHub, Depends(get_live_hub)]
 
 health_router = APIRouter(tags=["health"])
 v1 = APIRouter(prefix="/v1")
@@ -36,10 +50,14 @@ def health(repo: Annotated[IncidentRepository, Depends(get_repository)]) -> JSON
 
 @v1.post("/events", tags=["worker"], response_model=IngestResult, status_code=201, dependencies=[Depends(require_worker)],
          responses={200: {"description": "Duplicate or merged event", "model": IngestResult}})
-def ingest_event(event: VisionEventV1, response: Response, service: Service) -> IngestResult:
-    result = service.ingest(event)
+def ingest_event(event: VisionEventV1, response: Response, service: Service, hub: Hub) -> IngestResult:
+    result, incident = service.ingest_with_incident(event)
     if result.outcome != "created":
         response.status_code = 200
+    if result.outcome != "duplicate":
+        # Push to open dashboards right away; they no longer wait for their next incident refresh.
+        hub.publish("incident", {"outcome": result.outcome, "event_id": str(event.event_id),
+                                 "incident": incident.model_dump(mode="json")})
     return result
 
 
@@ -89,6 +107,12 @@ def put_zone(camera_id: CameraId, zone_id: ZoneId, zone: ZoneV1, response: Respo
     if service.save(camera_id, zone_id, zone, editor.uid) == "updated":
         response.status_code = 200
     return zone
+
+
+@v1.get("/cameras/{camera_id}/zones", tags=["zones"], response_model=ZoneList)
+def list_zones(camera_id: CameraId, _: Operator, service: ZoneSvc) -> ZoneList:
+    """Every current zone on the camera, enabled or not (operators only). An unknown camera has no zones (empty list)."""
+    return ZoneList(camera_id=camera_id, zones=service.list(camera_id))
 
 
 @v1.get("/cameras/{camera_id}/zones/{zone_id}", tags=["zones"], response_model=ZoneV1)
@@ -150,3 +174,107 @@ def get_preview(camera_id: CameraId, _: Operator, store: Previews) -> Response:
     if preview.captured_at is not None:
         headers["X-Captured-At"] = preview.captured_at.isoformat()
     return Response(content=preview.image, media_type="image/jpeg", headers=headers)
+
+
+# ---------------------------------------------------------------- live video, detections and push
+@v1.get("/cameras/{camera_id}/live", tags=["cameras"], response_model=LiveVideo,
+        responses={404: {"description": "No live video configured for this camera (live_not_configured)"}})
+def get_live_video(camera_id: CameraId, _: Operator, settings: Annotated[Settings, Depends(get_settings)]) -> LiveVideo:
+    """Where the dashboard plays this camera's live video (WebRTC/WHEP from the relay, set in CAMERA_LIVE_URLS).
+    The video comes straight from the relay and never waits for detection."""
+    url = settings.camera_live_url_map().get(camera_id)
+    if url is None:
+        raise ApiError(404, "live_not_configured", "No live video is configured for this camera; use the preview.")
+    return LiveVideo(camera_id=camera_id, kind="webrtc-whep", url=url)
+
+
+@v1.put("/worker/cameras/{camera_id}/detections", tags=["worker"], status_code=204, dependencies=[Depends(require_worker)])
+def put_detections(camera_id: CameraId, frame: DetectionFrame, hub: Hub) -> Response:
+    """People found in one analysed frame (worker key only). Relayed at once to dashboards watching this camera, which
+    draw the boxes over the live video; nothing is stored. Alerts never come from this: they are sent as events."""
+    hub.publish("detections", {"camera_id": camera_id, **frame.model_dump(mode="json")}, camera_id)
+    return Response(status_code=204)
+
+
+STREAM_MAX_SECONDS = 50 * 60  # the stream ends before the sign-in token (1 h) expires; the client reconnects
+STREAM_KEEPALIVE_SECONDS = 15
+
+
+@v1.get("/stream", tags=["incidents"], response_class=StreamingResponse,
+        responses={200: {"content": {"text/event-stream": {}}, "description": "Server-Sent Events"}})
+async def live_stream(
+    request: Request,
+    _: Operator,
+    hub: Hub,
+    cameras: Annotated[str | None, Query(max_length=650, pattern=r"^[a-z0-9][a-z0-9_-]{0,63}(,[a-z0-9][a-z0-9_-]{0,63}){0,9}$")] = None,
+) -> StreamingResponse:
+    """Server-Sent Events for signed-in operators: `incident` (created or merged, sent as soon as it is stored) and,
+    for the cameras listed in `cameras`, `detections` (every analysed frame). Comments are sent every 15 s to keep
+    the connection open. Clients re-read GET /v1/incidents after reconnecting, since nothing is replayed."""
+    sub = hub.subscribe(frozenset(cameras.split(",")) if cameras else frozenset())
+
+    async def events():
+        ends = time.monotonic() + STREAM_MAX_SECONDS
+        try:
+            yield "retry: 3000\n\n" + sse("hello", '{"keepalive_seconds":%d}' % STREAM_KEEPALIVE_SECONDS)
+            while time.monotonic() < ends:
+                try:
+                    kind, data = await asyncio.wait_for(sub.queue.get(), timeout=STREAM_KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": keep-alive\n\n"
+                    continue
+                yield sse(kind, data)
+        finally:
+            hub.unsubscribe(sub)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# ---------------------------------------------------------------- alert evidence
+EvidenceSvc = Annotated[EvidenceService, Depends(get_evidence_service)]
+EvidenceFile = Annotated[str, Path(pattern=r"^[0-9a-f-]{36}\.jpg$")]
+
+
+@v1.put("/worker/evidence/{camera_id}/{file_name}", tags=["worker"], status_code=201, dependencies=[Depends(require_worker)],
+        responses={200: {"description": "Already stored (kept unchanged)"}, 413: {"description": "Image too large"},
+                   415: {"description": "Not image/jpeg"}, 422: {"description": "Not a complete JPEG"}})
+async def put_evidence(
+    camera_id: CameraId,
+    file_name: EvidenceFile,
+    request: Request,
+    service: EvidenceSvc,
+    content_type: Annotated[str, Header()] = "",
+    x_captured_at: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Alert snapshot from the worker (worker key only): the analysed frame that triggered the event, as a raw
+    `image/jpeg` body at the path named by the event's evidence URI (`evidence/<camera_id>/<event_id>.jpg`)."""
+    if content_type.split(";")[0].strip().lower() != "image/jpeg":
+        raise ApiError(415, "unsupported_media_type", "Send the snapshot as a raw body with Content-Type: image/jpeg.")
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > service.max_bytes:
+        raise ApiError(413, "evidence_too_large", f"Evidence images must be at most {service.max_bytes} bytes.")
+    captured_at = None
+    if x_captured_at:
+        try:
+            captured_at = datetime.fromisoformat(x_captured_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise ApiError(422, "invalid_captured_at", "X-Captured-At must be an RFC 3339 timestamp.") from None
+        if captured_at.tzinfo is None:
+            raise ApiError(422, "invalid_captured_at", "X-Captured-At must include a timezone offset.")
+    body = await request.body()
+    created = await asyncio.to_thread(service.put, camera_id, parse_file_name(file_name), body, captured_at)
+    return Response(status_code=201 if created else 200)
+
+
+@v1.get("/evidence/{camera_id}/{file_name}", tags=["incidents"], response_class=Response,
+        responses={200: {"content": {"image/jpeg": {}}}, 404: {"description": "Not uploaded (yet)"}})
+def get_evidence(camera_id: CameraId, file_name: EvidenceFile, _: Operator, service: EvidenceSvc) -> Response:
+    """An alert snapshot, at the path of the incident's evidence URI (`evidence/<camera_id>/<event_id>.jpg`)."""
+    item = service.get(camera_id, parse_file_name(file_name))
+    headers = {"Cache-Control": "private, max-age=86400"}
+    if item.captured_at is not None:
+        headers["X-Captured-At"] = item.captured_at.isoformat()
+    return Response(content=item.image, media_type="image/jpeg", headers=headers)

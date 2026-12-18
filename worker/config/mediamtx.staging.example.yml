@@ -1,0 +1,30 @@
+# MediaMTX relay for live video on staging (safe to commit: no camera address or password).
+# It listens on this computer only. Copy to worker/runtime/ and see docs/live-video.md.
+logLevel: info
+api: no
+metrics: no
+pprof: no
+playback: no
+
+rtsp: yes
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcAllowOrigins: ['https://spectrix-ai-staging.vercel.app', 'http://localhost:3000']
+webrtcLocalUDPAddress: 127.0.0.1:8189
+webrtcIPsFromInterfaces: no
+webrtcAdditionalHosts: [127.0.0.1]
+
+moq: no
+rtmp: no
+hls: no
+srt: no
+
+paths:
+  cam-staging:
+    # A phone camera: set its address in the environment before starting, never in this file:
+    #   $env:MTX_PATHS_CAM-STAGING_SOURCE = "rtsp://..."
+    source: publisher
+    record: no

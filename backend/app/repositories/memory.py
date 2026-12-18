@@ -6,7 +6,34 @@ from typing import Any
 
 from ..schemas.incidents import Incident, IncidentFilters
 from ..schemas.zones import ZoneV1
-from .base import ApplyEvent, IngestOutcome, InvalidCursor, Mutate, SaveOutcome, VersionConflict, zone_document, zone_from_document
+from .base import (
+    ApplyEvent,
+    IngestOutcome,
+    InvalidCursor,
+    Mutate,
+    SaveOutcome,
+    StoredEvidence,
+    VersionConflict,
+    zone_document,
+    zone_from_document,
+)
+
+
+class MemoryEvidenceRepository:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[tuple[str, str], StoredEvidence] = {}
+
+    def put(self, camera_id: str, event_id: str, item: StoredEvidence) -> bool:
+        with self._lock:
+            if (camera_id, event_id) in self._items:
+                return False
+            self._items[(camera_id, event_id)] = item
+            return True
+
+    def get(self, camera_id: str, event_id: str) -> StoredEvidence | None:
+        with self._lock:
+            return self._items.get((camera_id, event_id))
 
 
 def _matches(i: Incident, f: IncidentFilters) -> bool:

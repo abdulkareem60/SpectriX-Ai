@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -15,6 +15,7 @@ import numpy as np
 from .annotate import VideoSink, draw
 from .detection import PersonTracker
 from .events import build_event
+from .live import detection_payload, snapshot_ref
 from .rules import RestrictedZoneRule
 from .sources import Frame
 from .zones import Zone
@@ -37,6 +38,18 @@ class PreviewSink(Protocol):
     def due(self) -> bool: ...
 
     def submit(self, image: np.ndarray, captured_at: datetime) -> None: ...
+
+
+class DetectionSink(Protocol):
+    """Receives every analysed frame's people (see live.DetectionPublisher). Must not block."""
+
+    def submit(self, payload: dict[str, Any]) -> None: ...
+
+
+class EvidenceSink(Protocol):
+    """Receives the analysed frame behind each alert (see live.EvidenceUploader). Must not block."""
+
+    def submit(self, camera_id: str, event_id: str, image: np.ndarray, captured_at: datetime) -> None: ...
 
 
 class EventLog:
@@ -72,6 +85,8 @@ def run_pipeline(
     zone_update: Callable[[], list[Zone] | None] | None = None,
     frame_check: Callable[[int, int], None] | None = None,
     preview: PreviewSink | None = None,
+    detections: DetectionSink | None = None,
+    evidence: EvidenceSink | None = None,
 ) -> RunStats:
     stats = RunStats()
     sink: VideoSink | None = None
@@ -97,14 +112,24 @@ def run_pipeline(
             people = tracker.update(frame.image)
             stats.frames_processed += 1
             stats.max_people = max(stats.max_people, len(people))
-            for entry in rule.update(people, frame.captured_at, w, h):
+            # Alerts come only from this frame's real detections (never from boxes the dashboard predicts).
+            entries = rule.update(people, frame.captured_at, w, h)
+            snapshot = draw(frame.image, rule.zones, people, rule, "alert", len(stats.events) + len(entries)) if entries and evidence else None
+            for entry in entries:
                 event = build_event(entry, camera_id, session_id)
+                if evidence is not None:
+                    event["evidence"] = snapshot_ref(camera_id, event["event_id"], frame.captured_at)
                 stats.events.append(event)
                 log.info("ENTRY zone=%s track=%s score=%.2f frame=%d -> sending %s",
                          entry.zone_id, entry.track_id, entry.score, frame.index, event["event_id"])
                 if event_log:
                     event_log.write({"type": "event_emitted", "frame": frame.index, "event": event})
-                publish(event)
+                publish(event)  # first, so the snapshot upload never delays the alert
+                if evidence and snapshot is not None:
+                    evidence.submit(camera_id, event["event_id"], snapshot, frame.captured_at)
+            if detections is not None:
+                inside = {p.track_id for p in people if any(rule.is_inside(p.track_id, z.id) for z in rule.zones)}
+                detections.submit(detection_payload(frame.index, frame.captured_at, datetime.now(UTC), w, h, people, inside, rule.zones))
 
             # Events are already handed to the publisher above, so the preview never delays an alert.
             preview_due = preview is not None and preview.due()

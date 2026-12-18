@@ -7,33 +7,31 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FirebaseError } from "firebase/app";
-import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import Logo from "@/components/Logo";
 import AuthShowcase from "@/components/AuthShowcase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useAuth } from "@/components/AuthProvider";
 
 const input =
-  "w-full rounded-xl border border-slate-200 bg-white/70 py-3 pl-11 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-teal-400 focus:ring-4 focus:ring-teal-400/15 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500";
+  "w-full rounded-xl border border-slate-200 bg-white/70 py-3 pl-11 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-ui-accent focus:ring-4 focus:ring-ui-accent/15 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500";
 
-function signInMessage(err: unknown, emulatorHost: string): string {
+function signInMessage(err: unknown): string {
   if (err instanceof FirebaseError) {
     if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-email"].includes(err.code)) {
       return "Email or password is incorrect.";
     }
     if (err.code === "auth/network-request-failed") {
-      return emulatorHost
-        ? `Cannot reach the local Auth emulator at ${emulatorHost}. Is it running?`
-        : "Cannot reach the sign-in service. Check your connection.";
+      return "We can’t reach the sign-in service. Check your connection and try again.";
     }
     if (err.code === "auth/too-many-requests") return "Too many attempts. Wait a moment and try again.";
     if (err.code === "auth/user-disabled") return "This account has been disabled.";
-    return `Sign-in failed (${err.code}).`;
   }
-  return "Sign-in failed. Please try again.";
+  return "We couldn’t sign you in. Try again in a moment.";
 }
 
 export default function LoginPage() {
-  const { state, emulatorHost, signIn, signOut } = useAuth();
+  const { state, signIn, signOut } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -52,16 +50,16 @@ export default function LoginPage() {
       await signIn(email.trim(), password);
       router.push("/dashboard");
     } catch (err) {
-      setError(signInMessage(err, emulatorHost));
+      setError(signInMessage(err));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="relative min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-[#0a111c] dark:text-white">
+    <main className="relative min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-ui-page dark:text-white">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 h-[500px] w-[700px] -translate-x-1/2 rounded-full bg-teal-400/10 blur-3xl" />
+        <div className="absolute -top-40 left-1/2 h-[500px] w-[700px] -translate-x-1/2 rounded-full bg-ui-solid/10 blur-3xl" />
       </div>
 
       <div className="relative mx-auto grid min-h-screen max-w-[1400px] lg:grid-cols-2">
@@ -69,29 +67,16 @@ export default function LoginPage() {
 
         <section className="flex flex-col px-5 py-6 sm:px-10">
           <div className="flex items-center justify-between">
-            <Link href="/" className="flex items-center gap-2 text-lg font-bold lg:invisible">
-              <ShieldCheck className="h-5 w-5 text-teal-400" />
-              <span>
-                SpectriX <span className="text-teal-400">Ai</span>
-              </span>
+            <Link href="/" className="inline-flex h-11 items-center lg:invisible">
+              <Logo className="text-[22px]" />
             </Link>
             <ThemeToggle />
           </div>
 
           <div className="flex flex-1 items-center justify-center py-8">
-            <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white/80 p-8 shadow-2xl shadow-slate-200/60 backdrop-blur-xl dark:border-white/10 dark:bg-[#0f1a2b]/80 dark:shadow-black/40 sm:p-10">
+            <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white/80 p-8 shadow-2xl shadow-slate-200/60 backdrop-blur-xl dark:border-white/10 dark:bg-ui-side/90 dark:shadow-black/40 sm:p-10">
               <div className="flex items-start justify-between gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">Operator sign in</h1>
-                {/* Only on localhost with the emulator configured; setup steps are in frontend/README.md. */}
-                {emulatorHost && (
-                  <span
-                    data-testid="emulator-badge"
-                    title="Signing in against the local Firebase Auth emulator"
-                    className="mt-1.5 shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
-                  >
-                    Local emulator
-                  </span>
-                )}
               </div>
               <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                 Use the account your administrator created for you.
@@ -99,17 +84,17 @@ export default function LoginPage() {
 
               {state.status === "config-error" ? (
                 <p role="alert" className="mt-8 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-500">
-                  Sign-in is not available: {state.problems.join(" ")}
+                  Sign-in isn’t available right now. Contact your administrator.
                 </p>
               ) : state.status === "signed-in" ? (
                 <div className="mt-8 space-y-4 text-sm" data-testid="login-signed-in">
                   <p>
-                    Signed in as <strong>{state.email}</strong> (role: {state.role ?? "none"}).
+                    You’re signed in as <strong>{state.email}</strong>.
                   </p>
                   <div className="flex flex-wrap gap-3">
                     <Link
                       href="/dashboard"
-                      className="inline-flex items-center gap-2 rounded-xl bg-teal-400 px-4 py-2.5 font-semibold text-slate-900 hover:bg-teal-300"
+                      className="inline-flex items-center gap-2 rounded-xl bg-ui-solid px-4 py-2.5 font-semibold text-ui-on-solid hover:brightness-110"
                     >
                       Open dashboard <ArrowRight className="h-4 w-4" />
                     </Link>
@@ -152,7 +137,7 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => setShowPw((s) => !s)}
                       aria-label={showPw ? "Hide password" : "Show password"}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-teal-400"
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-ui-accent"
                     >
                       {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -167,7 +152,7 @@ export default function LoginPage() {
                   <button
                     type="submit"
                     disabled={busy || state.status === "loading"}
-                    className="group flex w-full items-center justify-center gap-2 rounded-xl bg-teal-400 py-3.5 text-sm font-semibold text-slate-900 shadow-lg shadow-teal-400/25 transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-70"
+                    className="group flex w-full items-center justify-center gap-2 rounded-xl bg-ui-solid py-3.5 text-sm font-semibold text-slate-900 shadow-lg shadow-ui-solid/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
                   >
                     {busy ? (
                       <Loader2 className="h-4 w-4 animate-spin" aria-label="Signing in" />

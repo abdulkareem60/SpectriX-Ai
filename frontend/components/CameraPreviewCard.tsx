@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, CameraOff, Loader, LogIn } from "lucide-react";
+import { Loader } from "lucide-react";
 import { useAuth } from "./AuthProvider";
-import { ApiError, fetchCameraPreview } from "@/lib/api";
+import CameraUnavailable from "./CameraUnavailable";
+import FeedCard, { FeedMessage, type FeedState, type FeedViewProps } from "./console/FeedCard";
+import { fetchCameraPreview } from "@/lib/api";
+import { clockPKT, dayPKT } from "@/lib/time";
 
 /** How often the tile asks the API for the latest frame. The worker sends about one per second. */
 const POLL_MS = 1000;
@@ -14,19 +17,12 @@ type View =
   | { phase: "loading" }
   | { phase: "waiting" }
   | { phase: "frame"; url: string; ageSeconds: number; capturedAt: string | null }
-  | { phase: "error"; error: ApiError; url: string | null };
-
-function timePKT(iso: string | null): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString("en-PK", { timeZone: "Asia/Karachi", hour12: false }) + " PKT";
-}
+  | { phase: "error"; url: string | null };
 
 function ageText(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)} s ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  return `${Math.round(seconds / 3600)} h ago`;
+  if (seconds < 60) return `${Math.round(seconds)}s ago`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
+  return `${Math.round(seconds / 3600)}h ago`;
 }
 
 /**
@@ -34,7 +30,8 @@ function ageText(seconds: number): string {
  * JPEG the vision worker analysed. It is a periodically refreshed picture, not video. The browser never sees
  * the camera's address or the worker key.
  */
-export default function CameraPreviewCard({ cameraId }: { cameraId: string }) {
+export default function CameraPreviewCard({ onState, onRetryLive, ...card }: FeedViewProps & { onRetryLive?: () => void }) {
+  const cameraId = card.camera.id;
   const { state: auth, getToken } = useAuth();
   const [view, setView] = useState<View>({ phase: "loading" });
   const urlRef = useRef<string | null>(null);
@@ -68,8 +65,7 @@ export default function CameraPreviewCard({ cameraId }: { cameraId: string }) {
           }
         } catch (err) {
           if (stopped || (err instanceof DOMException && err.name === "AbortError")) return;
-          const error = err instanceof ApiError ? err : new ApiError("server", err instanceof Error ? err.message : "Unknown error.");
-          setView({ phase: "error", error, url: urlRef.current });
+          setView({ phase: "error", url: urlRef.current }); // asked again at the next poll
         }
       }
       timer = setTimeout(poll, POLL_MS);
@@ -88,82 +84,60 @@ export default function CameraPreviewCard({ cameraId }: { cameraId: string }) {
   const stale = shown.phase === "frame" && shown.ageSeconds > STALE_AFTER_SECONDS;
   const imageUrl = shown.phase === "frame" ? shown.url : shown.phase === "error" ? shown.url : null;
 
-  let badge = { text: "Waiting", cls: "bg-slate-500/15 text-slate-500 dark:text-slate-300 border-slate-500/40" };
-  if (shown.phase === "frame" && !stale) badge = { text: "Updating", cls: "bg-green-500/15 text-green-700 dark:text-green-400 border-green-500/40" };
-  if (stale) badge = { text: "Stale", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40" };
-  if (shown.phase === "error") badge = { text: "Unavailable", cls: "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/40" };
+  const offline = shown.phase === "error" || shown.phase === "waiting";
+  const feedState: FeedState = stale ? "stale" : shown.phase === "frame" ? "preview" : offline ? "offline" : "connecting";
+  useEffect(() => {
+    onState?.(feedState);
+  }, [feedState, onState]);
 
-  let footer = "";
-  if (shown.phase === "frame") {
-    const at = timePKT(shown.capturedAt);
-    footer = stale ? `Last frame ${ageText(shown.ageSeconds)}` : at ? `Frame from ${at}` : `Frame ${ageText(shown.ageSeconds)}`;
-  }
+  const badge = (
+    {
+      connecting: { text: "Connecting", tone: "muted" },
+      preview: { text: `Preview · ${POLL_MS / 1000}s`, tone: "accent" },
+      stale: { text: "Stale", tone: "warn" },
+      offline: { text: "Offline", tone: "danger" },
+    } as const
+  )[feedState as "connecting" | "preview" | "stale" | "offline"];
+
+  const meta =
+    shown.phase === "frame"
+      ? stale
+        ? `Last frame ${clockPKT(shown.capturedAt)} · ${ageText(shown.ageSeconds)}`
+        : `Updated ${ageText(shown.ageSeconds)}`
+      : offline
+        ? "No connection"
+        : "Connecting…";
 
   return (
-    <div
-      className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col"
-      data-testid="camera-preview"
-      data-state={stale ? "stale" : shown.phase}
+    <FeedCard
+      {...card}
+      badge={badge}
+      meta={meta}
+      aside={
+        card.expanded &&
+        onRetryLive && (
+          <button type="button" onClick={onRetryLive} className="h-8 rounded bg-ui-control px-3 text-[11px] font-medium text-ui-text transition-colors hover:bg-ui-control-hover max-sm:h-11">
+            Try live video
+          </button>
+        )
+      }
+      notice={imageUrl && (stale || offline) ? <span data-testid="camera-preview-warning">Image frozen · checking connection</span> : null}
+      stamp={shown.phase === "frame" && shown.capturedAt ? `${dayPKT(shown.capturedAt).toUpperCase()}   ${clockPKT(shown.capturedAt)}  UTC+05:00` : null}
+      testId="camera-preview"
+      dataState={stale ? "stale" : shown.phase}
+      badgeTestId="camera-preview-badge"
     >
-      <div className="relative aspect-video bg-slate-200 dark:bg-slate-950 overflow-hidden">
-        {imageUrl && (
-          // eslint-disable-next-line @next/next/no-img-element -- object URL of an authenticated fetch; next/image cannot load it
-          <img
-            src={imageUrl}
-            alt={`Camera preview for ${cameraId}`}
-            className={`absolute inset-0 h-full w-full object-contain ${stale || shown.phase === "error" ? "opacity-40 grayscale" : ""}`}
-          />
-        )}
-
-        <div className="absolute top-2 left-2 z-10 rounded bg-black/55 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
-          Camera preview
-        </div>
-        <div className="absolute top-2 right-2 z-10">
-          <span className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-widest ${badge.cls}`} data-testid="camera-preview-badge">
-            {badge.text}
-          </span>
-        </div>
-
-        {!imageUrl && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center">
-            {!signedIn ? (
-              <>
-                <LogIn size={22} className="text-slate-400" />
-                <p className="text-xs text-slate-500">Sign in to see the camera preview</p>
-              </>
-            ) : shown.phase === "loading" ? (
-              <>
-                <Loader size={22} className="animate-spin text-slate-400" />
-                <p className="text-xs text-slate-500">Loading camera preview…</p>
-              </>
-            ) : shown.phase === "waiting" ? (
-              <>
-                <CameraOff size={22} className="text-slate-400" />
-                <p className="text-xs font-medium text-slate-500">Waiting for the first frame</p>
-                <p className="text-[11px] text-slate-400">Start the vision worker for {cameraId} with [preview] enabled = true</p>
-              </>
-            ) : shown.phase === "error" ? (
-              <>
-                <AlertCircle size={22} className="text-red-500" />
-                <p className="text-xs text-slate-500 max-w-xs break-words">{shown.error.message}</p>
-              </>
-            ) : null}
-          </div>
-        )}
-
-        {imageUrl && (stale || shown.phase === "error") && (
-          <div className="absolute inset-x-0 bottom-0 z-10 bg-black/60 px-3 py-1.5 text-center text-[11px] font-medium text-white" data-testid="camera-preview-warning">
-            {shown.phase === "error"
-              ? `Preview unavailable: ${shown.error.message}`
-              : `Stale: last frame ${ageText(shown.phase === "frame" ? shown.ageSeconds : 0)}. Is the worker running?`}
-          </div>
-        )}
-      </div>
-
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800/60">
-        <p className="text-xs font-bold text-slate-800 dark:text-white leading-none" data-testid="camera-preview-id">{cameraId}</p>
-        <span className="text-[10px] text-slate-500 truncate">{footer || "Refreshes about every second"}</span>
-      </div>
-    </div>
+      {imageUrl ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- object URL of an authenticated fetch; next/image cannot load it */}
+          <img src={imageUrl} alt={`Latest picture from ${card.camera.name}`} className={`absolute inset-0 h-full w-full ${card.expanded ? "object-contain" : "object-cover"}`} />
+          {(stale || offline) && <div className="absolute inset-0 bg-[#0b1017]/[0.32]" />}
+        </>
+      ) : offline ? (
+        <CameraUnavailable />
+      ) : (
+        <FeedMessage icon={<Loader size={26} strokeWidth={1.4} className="animate-spin" />} title="Connecting to camera…" />
+      )}
+    </FeedCard>
   );
 }

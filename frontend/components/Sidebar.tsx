@@ -1,91 +1,98 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Monitor, AlertTriangle, Settings, LogOut, Eye } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { CircleHelp, Monitor, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import Logo from "./Logo";
+import { NAV_GROUPS, SETTINGS, isActive } from "./navigation";
+import { useConsoleData } from "./console/ConsoleData";
+import { SITE_NAME } from "@/lib/cameras";
+import { PREVIEW_CAMERA_ID } from "@/lib/config";
+import { useDetectionStatus } from "@/lib/useDetectionStatus";
 
-const navItems = [
-  { label: "Live Monitoring", href: "/dashboard", icon: Monitor },
-  { label: "Incidents", href: "/incidents", icon: AlertTriangle },
-  { label: "Settings", href: "/settings", icon: Settings },
-];
-
-export default function Sidebar() {
+/** Main navigation: the full 200 px column on desktop, icons only on tablets. Phones use BottomNav. */
+export default function Sidebar({ onHelp }: { onHelp: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { state, signOut } = useAuth();
-
-  const handleLogout = async () => {
-    await signOut();
-    router.push("/login");
-  };
+  const { state: auth } = useAuth();
+  const { newCount } = useConsoleData();
 
   return (
-    <aside
-      className="flex flex-col w-60 shrink-0 h-screen sticky top-0
-                 bg-[#0a0f1e] border-r border-slate-800 z-20"
-    >
-      {/* Branding */}
-      <Link href="/" className="flex items-center gap-3 px-5 py-5 border-b border-slate-800">
-        <div
-          className="flex items-center justify-center w-9 h-9 rounded-lg
-                     bg-cyan-500/15 border border-cyan-500/40
-                     shadow-[0_0_12px_rgba(34,211,238,0.25)]"
-        >
-          <Eye size={18} className="text-cyan-400" />
-        </div>
-        <div>
-          <span className="block text-sm font-bold tracking-wide text-white">
-            SpectriX Ai
-          </span>
-          <span className="block text-[10px] text-slate-400 tracking-widest uppercase">
-            Surveillance Dashboard
-          </span>
-        </div>
+    <aside className="hidden flex-col overflow-y-auto bg-ui-side px-3 pb-4 md:flex xl:col-start-1 xl:row-span-2 xl:row-start-1">
+      <Link href="/" className="hidden h-[76px] shrink-0 items-center px-1.5 xl:flex">
+        <Logo />
       </Link>
 
-      {/* Nav links */}
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        {navItems.map(({ label, href, icon: Icon }) => {
-          const isActive = pathname === href || pathname.startsWith(`${href}/`);
-
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150
-                ${
-                  isActive
-                    ? "bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.12)]"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
-                }`}
-            >
-              <span className="flex items-center gap-3">
-                <Icon size={16} className="shrink-0" />
-                {label}
-              </span>
-              {isActive && (
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.8)]" />
-              )}
-            </Link>
-          );
-        })}
+      <nav aria-label="Main" className="mt-6 xl:mt-[18px]">
+        {[...NAV_GROUPS, { label: "", items: [SETTINGS] }].map((group, g) => (
+          <div key={group.label || "settings"} className={g ? "mt-4 border-t border-ui-line pt-4 xl:mt-[30px] xl:border-0 xl:pt-0" : ""}>
+            {group.label && <p className="mb-2.5 hidden px-1 text-[10px] font-semibold leading-3 text-ui-dim xl:block">{group.label}</p>}
+            <ul className="space-y-[6.5px]">
+              {group.items.map(({ label, href, icon: Icon }) => {
+                const active = isActive(pathname, href);
+                const count = href === "/incidents" && newCount && newCount !== "0" ? newCount : null;
+                return (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      title={label}
+                      aria-current={active ? "page" : undefined}
+                      className={`relative flex h-11 items-center gap-3 rounded-lg text-[13px] transition-colors max-xl:justify-center xl:px-3 ${
+                        active ? "bg-ui-active font-semibold text-ui-accent" : "font-medium text-ui-muted hover:bg-ui-control hover:text-ui-text"
+                      }`}
+                    >
+                      <Icon size={20} strokeWidth={1.7} className="shrink-0" />
+                      <span className="max-xl:sr-only">{label}</span>
+                      {count && (
+                        <span className="rounded-[5px] bg-ui-danger-pill text-[11px] font-semibold text-ui-danger max-xl:absolute max-xl:right-0.5 max-xl:top-0.5 max-xl:px-1 max-xl:leading-4 xl:ml-auto xl:px-2 xl:py-1 xl:leading-[14px]">
+                          {count}
+                          <span className="sr-only"> new</span>
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </nav>
 
-      {/* Logout */}
-      <div className={`px-3 py-4 border-t border-slate-800 ${state.status === "signed-in" ? "" : "invisible"}`}>
+      <div className="mt-auto pt-6">
+        <MonitoringStatus />
         <button
           type="button"
-          onClick={() => void handleLogout()}
-          className="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-medium
-                     text-slate-400 hover:text-red-400 hover:bg-red-900/20
-                     border border-transparent transition-all duration-150"
+          onClick={onHelp}
+          title="Help & shortcuts"
+          className="flex h-11 w-full items-center gap-3 rounded-lg text-xs text-ui-muted transition-colors hover:bg-ui-control hover:text-ui-text max-xl:justify-center xl:mt-5 xl:px-3"
         >
-          <LogOut size={16} className="shrink-0" />
-          Logout
+          <CircleHelp size={20} strokeWidth={1.7} /> <span className="max-xl:sr-only">Help &amp; shortcuts</span>
         </button>
+        <p className="mx-1 mt-3 hidden items-center gap-2 border-t border-ui-line pl-2 pt-[18px] text-[10px] text-ui-dim xl:flex">
+          <Monitor size={18} strokeWidth={1.7} />
+          {auth.status === "signed-in" && auth.role ? `${auth.role[0].toUpperCase()}${auth.role.slice(1)} workspace` : "Operator workspace"}
+        </p>
       </div>
     </aside>
+  );
+}
+
+/** "Monitoring active" only while detections really arrive from the camera. */
+function MonitoringStatus() {
+  const { state: auth } = useAuth();
+  const { live, streamStatus } = useConsoleData();
+  const detection = useDetectionStatus(live, PREVIEW_CAMERA_ID);
+  const text =
+    auth.status === "loading" ? "Checking status…" : auth.status !== "signed-in" ? "Signed out" : streamStatus !== "open" ? "Reconnecting…" : detection.active ? "Monitoring active" : "Monitoring inactive";
+  const Icon = detection.active ? ShieldCheck : ShieldAlert;
+  return (
+    <div className="mx-1 hidden h-[88px] rounded-lg bg-ui-panel p-3 xl:block" role="status" data-testid="monitoring-status">
+      <p className="flex items-center gap-2 text-xs font-medium">
+        <Icon size={18} strokeWidth={1.7} className={detection.active ? "text-ui-ok" : "text-ui-warn"} />
+        {text}
+      </p>
+      <p className="mt-2 truncate text-[11px] leading-[13px] text-ui-muted">{SITE_NAME}</p>
+      <p className="mt-1.5 text-[10px] leading-3 text-ui-dim">All times UTC+05:00</p>
+    </div>
   );
 }
