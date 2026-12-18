@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { CircleHelp, Monitor, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import Logo from "./Logo";
-import { NAV_ITEMS, isActive } from "./navigation";
+import { NAV_GROUPS, SETTINGS, isActive } from "./navigation";
 import { useConsoleData } from "./console/ConsoleData";
 import { SITE_NAME } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
@@ -23,32 +23,39 @@ export default function Sidebar({ onHelp }: { onHelp: () => void }) {
         <Logo />
       </Link>
 
-      <p className="mt-7 hidden px-2.5 text-[10px] font-semibold leading-3 text-ui-dim xl:block">WORKSPACE</p>
-      <nav aria-label="Main" className="mt-6 space-y-[6.5px] xl:mt-4">
-        {NAV_ITEMS.map(({ label, href, icon: Icon }) => {
-          const active = isActive(pathname, href);
-          const count = href === "/incidents" && newCount && newCount !== "0" ? newCount : null;
-          return (
-            <Link
-              key={href}
-              href={href}
-              title={label}
-              aria-current={active ? "page" : undefined}
-              className={`relative flex h-11 items-center gap-3 rounded-lg text-[13px] transition-colors max-xl:justify-center xl:px-3 ${
-                active ? "bg-ui-active font-semibold text-ui-accent" : "font-medium text-ui-muted hover:bg-ui-control hover:text-ui-text"
-              }`}
-            >
-              <Icon size={20} strokeWidth={1.7} className="shrink-0" />
-              <span className="max-xl:sr-only">{label}</span>
-              {count && (
-                <span className="rounded-[5px] bg-ui-danger-pill text-[11px] font-semibold text-ui-danger max-xl:absolute max-xl:right-0.5 max-xl:top-0.5 max-xl:px-1 max-xl:leading-4 xl:ml-auto xl:px-2 xl:py-1 xl:leading-[14px]">
-                  {count}
-                  <span className="sr-only"> new</span>
-                </span>
-              )}
-            </Link>
-          );
-        })}
+      <nav aria-label="Main" className="mt-6 xl:mt-[18px]">
+        {[...NAV_GROUPS, { label: "", items: [SETTINGS] }].map((group, g) => (
+          <div key={group.label || "settings"} className={g ? "mt-4 border-t border-ui-line pt-4 xl:mt-[30px] xl:border-0 xl:pt-0" : ""}>
+            {group.label && <p className="mb-2.5 hidden px-1 text-[10px] font-semibold leading-3 text-ui-dim xl:block">{group.label}</p>}
+            <ul className="space-y-[6.5px]">
+              {group.items.map(({ label, href, icon: Icon }) => {
+                const active = isActive(pathname, href);
+                const count = href === "/incidents" && newCount && newCount !== "0" ? newCount : null;
+                return (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      title={label}
+                      aria-current={active ? "page" : undefined}
+                      className={`relative flex h-11 items-center gap-3 rounded-lg text-[13px] transition-colors max-xl:justify-center xl:px-3 ${
+                        active ? "bg-ui-active font-semibold text-ui-accent" : "font-medium text-ui-muted hover:bg-ui-control hover:text-ui-text"
+                      }`}
+                    >
+                      <Icon size={20} strokeWidth={1.7} className="shrink-0" />
+                      <span className="max-xl:sr-only">{label}</span>
+                      {count && (
+                        <span className="rounded-[5px] bg-ui-danger-pill text-[11px] font-semibold text-ui-danger max-xl:absolute max-xl:right-0.5 max-xl:top-0.5 max-xl:px-1 max-xl:leading-4 xl:ml-auto xl:px-2 xl:py-1 xl:leading-[14px]">
+                          {count}
+                          <span className="sr-only"> new</span>
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </nav>
 
       <div className="mt-auto pt-6">
