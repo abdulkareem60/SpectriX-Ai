@@ -15,6 +15,7 @@ import { CameraActivity, CameraPanels, RecordedPanels } from "@/components/conso
 import type { FeedState } from "@/components/console/FeedCard";
 import IncidentReviewDialog from "@/components/console/IncidentReviewDialog";
 import MonitoringOverview from "@/components/console/MonitoringOverview";
+import PeopleCount from "@/components/console/PeopleCount";
 import RecentIncidents from "@/components/console/RecentIncidents";
 import { type CameraInfo, MONITORED_CAMERA, RECORDED_CAMERAS, SITE_NAME } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
@@ -157,6 +158,12 @@ function Dashboard() {
         </div>
       ) : (
         <MonitoringOverview feed={feed} signedIn={auth.status === "signed-in"} streaming={auth.status === "signed-in" && streamStatus === "open"} />
+      )}
+
+      {auth.status === "signed-in" && (
+        <div className={expanded ? "hidden" : undefined}>
+          <PeopleCount live={live} detection={detection} cameraId={PREVIEW_CAMERA_ID} />
+        </div>
       )}
 
       {/* Kept mounted while a camera is expanded, so live video and a shared camera are not dropped. */}

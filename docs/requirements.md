@@ -23,7 +23,7 @@ Accuracy targets are **to be agreed after the baseline** measurements in [accura
 | 2 | Restricted areas | Implemented in worker and API; UI planned | Abdul Kareem, Hania |
 | 3 | Loitering | Planned | Hania |
 | 4 | Directional line crossing | Planned | Hania |
-| 5 | Counting and occupancy | Planned | Hania |
+| 5 | Counting and occupancy | Partial: zone counts on the dashboard | Hania |
 | 6 | Alerts with video evidence | Partial | Abdul Kareem, Musaykah |
 | 7 | Incident search | Partial | Abdul Kareem, Musaykah |
 | 8 | Camera health | Planned | Abdul Kareem, Musaykah |
@@ -128,10 +128,14 @@ These apply to every feature.
 
 **Key behaviour.** Counts come from line crossings or zone presence. Occupancy can alert above capacity. Counts must not drift when tracks are lost and found again.
 
-**Status: Planned.** Depends on features 1 and 4.
+**Status: Partial.** The dashboard's "People count" panel shows:
+- **Inside restricted zones now:** worked out in the browser from the boxes the GPU worker sends for every analysed picture (the middle value of the last second, so one missed picture does not change it). It is blank, not 0, when no camera is monitored or the camera has no zone. After monitoring stops it clears within about 6 seconds.
+- **Entries today** (since midnight PKT, in total and per zone): the sum of `event_count` over today's incidents. It counts entries, not different people: someone who enters twice counts twice. At most the newest 1,000 incidents of the day are read; above that the number ends in "+".
+
+Nothing new is stored and there is no API endpoint for counts. Capacity alerts and counting by line crossing are not built, and count error has not been measured against manual counts.
 
 **Acceptance criteria**
-- [ ] Occupancy and counts are available per camera and area, through the API and UI.
+- [ ] Occupancy and counts are available per camera and area, through the API and UI. *(UI only, for restricted zones)*
 - [ ] An alert fires once when occupancy goes above capacity, and again only after it has dropped back below.
 - [ ] Count error against manual counts is measured on labelled clips.
 

@@ -15,7 +15,8 @@ import {
 } from "livekit-client";
 import { Camera, CameraOff, Loader, Play, Square } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { setLiveMonitored } from "@/lib/liveStatus";
+import { setLiveMonitored, setPeopleNow, usePeopleNow } from "@/lib/liveStatus";
+import { countPeople, type PeopleNow } from "@/lib/peopleCount";
 import { useNow } from "@/lib/time";
 import {
   type BoxFrame,
@@ -189,7 +190,23 @@ export default function LiveMonitoring() {
   useEffect(() => {
     setLiveMonitored(signedIn ? (workerSeen ? analysed : 0) : null);
   }, [signedIn, workerSeen, analysed]);
-  useEffect(() => () => setLiveMonitored(null), []);
+  // Once a second: the boxes arrive far too often to render each one.
+  useEffect(() => {
+    const counts: PeopleNow[] = [];
+    if (signedIn && workerSeen)
+      for (const [camera, s] of Object.entries(statusRef.current)) {
+        const n = s.live && s.seconds_since_analysed < 3 ? countPeople(boxesRef.current[camera] ?? []) : null;
+        if (n) counts.push({ camera, inView: n.inView, inZone: s.zones_loaded !== false && s.zones.length ? n.inZone : null });
+      }
+    setPeopleNow(counts);
+  }, [signedIn, workerSeen, now]);
+  useEffect(
+    () => () => {
+      setLiveMonitored(null);
+      setPeopleNow([]);
+    },
+    [],
+  );
 
   if (!signedIn) return null;
   const st = session?.state ?? "off";
@@ -258,6 +275,7 @@ function LiveTile({
   const canvas = useRef<HTMLCanvasElement>(null);
   const cam = liveCamera(tile.camera);
   const s = status.current?.[tile.camera];
+  const count = usePeopleNow().find((c) => c.camera === tile.camera);
 
   useEffect(() => {
     const v = video.current;
@@ -335,6 +353,12 @@ function LiveTile({
       <figcaption className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
         <span className="font-semibold">{cam?.name ?? tile.camera}</span>
         <span className={monitored ? "text-ui-ok" : "text-ui-muted"}>{label}</span>
+        {monitored && count && (
+          <span className="w-full tabular-nums text-ui-muted" data-testid="tile-count">
+            {count.inView} in view
+            {count.inZone !== null && <span className={count.inZone ? "font-semibold text-ui-danger-text" : ""}> · {count.inZone} inside the zone</span>}
+          </span>
+        )}
       </figcaption>
     </figure>
   );
