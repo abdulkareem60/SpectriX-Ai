@@ -14,7 +14,7 @@ import numpy as np
 
 from .annotate import VideoSink, draw
 from .detection import PersonTracker
-from .events import build_event
+from .events import build_event, new_session_id
 from .live import detection_payload, snapshot_ref
 from .rules import RestrictedZoneRule
 from .sources import Frame
@@ -100,6 +100,7 @@ def run_pipeline(
             if frame.restarted:
                 tracker.reset()
                 rule.reset()
+                session_id = new_session_id()  # track numbers start again: without this a new person could be merged into an old incident
             if frame.index % frame_stride:
                 continue
             h, w = frame.image.shape[:2]

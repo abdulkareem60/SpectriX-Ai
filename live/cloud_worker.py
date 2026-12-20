@@ -252,7 +252,7 @@ class Camera:
         threading.Thread(target=self._load_zones, name=f"zones-{self.id}", daemon=True).start()
         while not self.stop.is_set():  # an error must never leave a camera unmonitored
             try:
-                run_pipeline(self.frames(), self.tracker, self.rule, self._publish, self.id, self.worker.session_id, self.stop,
+                run_pipeline(self.frames(), self.tracker, self.rule, self._publish, self.id, new_session_id(), self.stop,
                              zone_update=self._zones, detections=self, preview=self.preview, evidence=self.worker.evidence,
                              frame_check=self.sync.check_frame if self.sync else None)
             except Exception as e:  # noqa: BLE001 - shown in the status and retried
@@ -288,7 +288,6 @@ class RoomWorker:
             self.publisher.start()
             self.evidence = EvidenceUploader(api.url, api.key, save_dir=None)
             self.evidence.start()
-        self.session_id = new_session_id()
         self.cameras: dict[str, Camera] = {}
         self.live: dict[str, str] = {}  # camera id -> track sid being read now
         self.alerts: list[dict] = []
