@@ -2,6 +2,7 @@
 
 import type { FeedState } from "./FeedCard";
 import { MONITORED_CAMERA, RECORDED_CAMERAS } from "@/lib/cameras";
+import { useLiveMonitored } from "@/lib/liveStatus";
 import { clockPKT, useNow } from "@/lib/time";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -9,6 +10,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /** Title, clock and the four counters. Only the monitored camera can be live, preview or in need of attention. */
 export default function MonitoringOverview({ feed, signedIn, streaming }: { feed: FeedState; signedIn: boolean; streaming: boolean }) {
   const now = useNow();
+  const devices = useLiveMonitored() ?? 0; // phones and laptops the GPU worker is analysing
   const monitored = MONITORED_CAMERA ? 1 : 0;
   const state = monitored && signedIn ? feed : null;
   const attention = state === "stale" || state === "offline";
@@ -18,9 +20,9 @@ export default function MonitoringOverview({ feed, signedIn, streaming }: { feed
   const tiles = [
     { value: monitored + RECORDED_CAMERAS.length, label: "Cameras configured", note: `${monitored} monitored · ${RECORDED_CAMERAS.length} recorded`, tone: "text-ui-text" },
     {
-      value: state === "live" ? 1 : 0,
+      value: devices + (state === "live" ? 1 : 0),
       label: "Live streams",
-      note: state === "live" ? "Connected · real time" : state === "connecting" ? "Connecting…" : "None connected",
+      note: devices || state === "live" ? "Connected · real time" : state === "connecting" ? "Connecting…" : "None connected",
       tone: "text-ui-ok",
     },
     { value: state === "preview" ? 1 : 0, label: "Preview camera", note: "Refreshes every second", tone: "text-ui-accent" },

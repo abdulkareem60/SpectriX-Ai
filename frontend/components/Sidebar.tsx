@@ -9,6 +9,7 @@ import { NAV_GROUPS, SETTINGS, isActive } from "./navigation";
 import { useConsoleData } from "./console/ConsoleData";
 import { SITE_NAME } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
+import { LIVE_ENABLED, useLiveMonitored } from "@/lib/liveStatus";
 import { useDetectionStatus } from "@/lib/useDetectionStatus";
 
 /** Main navigation: the full 200 px column on desktop, icons only on tablets. Phones use BottomNav. */
@@ -77,18 +78,21 @@ export default function Sidebar({ onHelp }: { onHelp: () => void }) {
   );
 }
 
-/** "Monitoring active" only while detections really arrive from the camera. */
+/** "Monitoring active" only while detections really arrive, from the camera's own worker or from the GPU worker. */
 function MonitoringStatus() {
   const { state: auth } = useAuth();
   const { live, streamStatus } = useConsoleData();
   const detection = useDetectionStatus(live, PREVIEW_CAMERA_ID);
+  const devices = useLiveMonitored();
+  const active = detection.active || !!devices;
+  const unknown = !active && LIVE_ENABLED && devices === null; // only the dashboard's live panel hears the GPU worker
   const text =
-    auth.status === "loading" ? "Checking status…" : auth.status !== "signed-in" ? "Signed out" : streamStatus !== "open" ? "Reconnecting…" : detection.active ? "Monitoring active" : "Monitoring inactive";
-  const Icon = detection.active ? ShieldCheck : ShieldAlert;
+    auth.status === "loading" ? "Checking status…" : auth.status !== "signed-in" ? "Signed out" : streamStatus !== "open" ? "Reconnecting…" : active ? "Monitoring active" : unknown ? "Status on Dashboard" : "Monitoring inactive";
+  const Icon = active ? ShieldCheck : ShieldAlert;
   return (
     <div className="mx-1 hidden h-[88px] rounded-lg bg-ui-panel p-3 xl:block" role="status" data-testid="monitoring-status">
       <p className="flex items-center gap-2 text-xs font-medium">
-        <Icon size={18} strokeWidth={1.7} className={detection.active ? "text-ui-ok" : "text-ui-warn"} />
+        <Icon size={18} strokeWidth={1.7} className={active ? "text-ui-ok" : "text-ui-warn"} />
         {text}
       </p>
       <p className="mt-2 truncate text-[11px] leading-[13px] text-ui-muted">{SITE_NAME}</p>

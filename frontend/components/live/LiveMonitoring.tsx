@@ -15,6 +15,7 @@ import {
 } from "livekit-client";
 import { Camera, CameraOff, Loader, Play, Square } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { setLiveMonitored } from "@/lib/liveStatus";
 import { useNow } from "@/lib/time";
 import {
   type BoxFrame,
@@ -92,6 +93,7 @@ export default function LiveMonitoring() {
   const [link, setLink] = useState<"connecting" | "connected" | "reconnecting" | "disconnected">("connecting");
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [lastStatusAt, setLastStatusAt] = useState(0);
+  const [analysed, setAnalysed] = useState(0); // cameras the worker was analysing at its last report
   const [alerts, setAlerts] = useState<string[]>([]);
   const statusRef = useRef<Record<string, CameraStatus>>({});
   const now = useNow();
@@ -156,6 +158,7 @@ export default function LiveMonitoring() {
       } else if (topic === "status") {
         statusRef.current = (m.cameras ?? {}) as Record<string, CameraStatus>;
         setLastStatusAt(Date.now());
+        setAnalysed(Object.values(statusRef.current).filter((c) => c.live && c.seconds_since_analysed < 3).length);
       } else if (topic === "alert") {
         const e = m.event as { camera_id: string; zone_id: string; track_id: number };
         const name = liveCamera(e.camera_id)?.name ?? e.camera_id;
@@ -182,10 +185,15 @@ export default function LiveMonitoring() {
     };
   }, [signedIn, getToken]);
 
+  const workerSeen = now !== null && now - lastStatusAt < 6000;
+  useEffect(() => {
+    setLiveMonitored(signedIn ? (workerSeen ? analysed : 0) : null);
+  }, [signedIn, workerSeen, analysed]);
+  useEffect(() => () => setLiveMonitored(null), []);
+
   if (!signedIn) return null;
   const st = session?.state ?? "off";
   const on = !["off", "failed", "limit"].includes(st);
-  const workerSeen = now !== null && now - lastStatusAt < 6000;
 
   return (
     <section className="mb-7 rounded-[10px] border border-ui-line bg-ui-panel p-4 sm:p-5" aria-label="Live monitoring with phone and laptop cameras">
