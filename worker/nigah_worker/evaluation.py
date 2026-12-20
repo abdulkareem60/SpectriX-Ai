@@ -149,6 +149,8 @@ def apply_rule(tracks: list[list[TrackedPerson]], cfg: WorkerConfig, fps: float,
             inside.append(set())
             continue
         for e in rule.update(people, t0 + timedelta(seconds=i / fps), width, height):
+            if e.joined and e.visit > 1:  # the same track coming back soon: counted in its incident, not a second alert
+                continue
             box = next(p.box for p in people if p.track_id == e.track_id)
             ax, ay = anchor_point(box, width, height, r.anchor)
             entries.append({"frame": i, "zone_id": e.zone_id, "track_id": e.track_id, "score": e.score, "visit": e.visit,

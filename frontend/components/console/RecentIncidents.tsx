@@ -7,7 +7,7 @@ import StatePanel from "../StatePanel";
 import { useConsoleData } from "./ConsoleData";
 import { cameraName, zoneName } from "@/lib/cameras";
 import type { IncidentsState } from "@/lib/useIncidents";
-import { eventLabel } from "@/lib/incidents";
+import { entriesLabel, eventLabel } from "@/lib/incidents";
 import { agoText, clockPKT, dayPKT, useNow } from "@/lib/time";
 import type { Incident } from "@/types/incident";
 
@@ -84,7 +84,7 @@ function Row({ incident: inc, first, now, onReview }: { incident: Incident; firs
         {isNew && <span className="-mt-0.5 flex h-[19px] w-[67px] items-center justify-center rounded bg-ui-danger-pill text-[9px] font-semibold text-ui-danger">NEW</span>}
       </div>
       <p className="mt-2 truncate text-[11px] leading-[13px] text-ui-muted">
-        {cameraName(inc.camera_id)} · {zoneName(inc.zone_id)}
+        {[entriesLabel(inc), cameraName(inc.camera_id), zoneName(inc.zone_id)].filter(Boolean).join(" · ")}
       </p>
       <p className="mt-2 text-[11px] font-medium leading-[13px] tabular-nums">
         {older && `${dayPKT(inc.occurred_at)} · `}

@@ -9,6 +9,8 @@ const when = (iso?: string | null) => (iso ? new Date(iso) : null);
 const COLUMNS: { head: string; width: number; value: (i: Incident) => Cell; note?: true }[] = [
   { head: "Incident", width: 14, value: (i) => shortId(i.id) },
   { head: "Date and time (UTC+05:00)", width: 27, value: (i) => when(i.occurred_at) },
+  { head: "Entries", width: 11, value: (i) => i.event_count },
+  { head: "Last entry (UTC+05:00)", width: 27, value: (i) => when(i.last_event_at) },
   { head: "Event", width: 23, value: (i) => eventLabel(i.event_type) },
   { head: "Camera", width: 22, value: (i) => cameraName(i.camera_id) },
   { head: "Zone", width: 22, value: (i) => zoneName(i.zone_id) },

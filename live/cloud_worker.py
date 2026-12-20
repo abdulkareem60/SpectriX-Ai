@@ -114,28 +114,17 @@ class CameraTracker:
 
 
 class RecordingRule(RestrictedZoneRule):
-    """The real rule, unchanged, plus a copy without the re-entry cooldown. The copy never alerts: it only records
-    entries the cooldown held back, so a test can tell "not detected" from "detected, but too soon after the last alert"."""
+    """The real rule, unchanged. It also reports every confirmed entry and whether it alerted or joined an open incident."""
 
     def __init__(self, zones: list[Zone], args: tuple, on_entry) -> None:
         super().__init__(zones, *args)
-        self.shadow = RestrictedZoneRule(zones, *args[:4], 0.0, *args[5:])
         self.on_entry = on_entry
 
     def update(self, people, now, width, height):
-        events = super().update(people, now, width, height)
-        alerted = {(e.zone_id, e.track_id) for e in events}
-        for e in self.shadow.update(people, now, width, height):
-            self.on_entry(e, (e.zone_id, e.track_id) in alerted)
-        return events
-
-    def reset(self) -> None:
-        super().reset()
-        self.shadow.reset()
-
-    def set_zones(self, zones: list[Zone]) -> None:
-        super().set_zones(zones)
-        self.shadow.set_zones(zones)
+        entries = super().update(people, now, width, height)
+        for e in entries:
+            self.on_entry(e, not e.joined)
+        return entries
 
 
 class Camera:
@@ -156,6 +145,7 @@ class Camera:
         self.current = None
         self.new_zones = None
         self.record = None  # tests put a list here
+        self.open_incident: dict[str, str] = {}  # zone -> idempotency key of its newest incident
         self.device = ""  # LiveKit identity of the device sending pictures now
         self.zones_loaded = worker.api is None
         self.sync: ZoneSync | None = None
@@ -219,13 +209,15 @@ class Camera:
         ts, fid, at = self.current
         if self.worker.publisher:  # the incident history: the API stores it and pushes it to every dashboard
             self.worker.publisher.publish(event)
-        self.worker.alerts.append({"event": event, "frame_id": fid, "received": at, "sent": time.time()})
-        self.worker.send("alert", {"event": event, "f": fid, "t": ts, "seen": round(at * 1000), "sent": round(time.time() * 1000)}, reliable=True)
+        joined = event["idempotency_key"] == self.open_incident.get(event["zone_id"])  # one more entry, not a new alert
+        self.open_incident[event["zone_id"]] = event["idempotency_key"]
+        if not joined:
+            self.worker.alerts.append({"event": event, "frame_id": fid, "received": at, "sent": time.time()})
+        log.warning("camera %s: entry in zone %s, track %s, %s", self.id, event["zone_id"], event["track_id"], "added to the open incident" if joined else "new incident")
+        self.worker.send("alert", {"event": event, "joined": joined, "f": fid, "t": ts, "seen": round(at * 1000), "sent": round(time.time() * 1000)}, reliable=True)
 
     def _entry(self, e, alerted: bool) -> None:
         self.worker.entries.append({"camera": self.id, "track": e.track_id, "at": e.occurred_at.timestamp(), "score": e.score, "alerted": alerted})
-        if not alerted:
-            self.worker.send("held", {"c": self.id, "track": e.track_id}, reliable=True)
 
     def _zones(self):
         z, self.new_zones = self.new_zones, None
@@ -291,7 +283,7 @@ class RoomWorker:
         self.cameras: dict[str, Camera] = {}
         self.live: dict[str, str] = {}  # camera id -> track sid being read now
         self.alerts: list[dict] = []
-        self.entries: list[dict] = []  # every confirmed entry, including those the cooldown held back
+        self.entries: list[dict] = []  # every confirmed entry, including those that joined an open incident
         self.room = rtc.Room()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.tasks: set = set()

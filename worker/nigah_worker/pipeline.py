@@ -28,6 +28,7 @@ class RunStats:
     frames_read: int = 0
     frames_processed: int = 0
     max_people: int = 0
+    incidents: int = 0  # events that opened an incident; the others joined one that was already open
     events: list[dict[str, Any]] = field(default_factory=list)
     seconds: float = 0.0
 
@@ -115,14 +116,15 @@ def run_pipeline(
             stats.max_people = max(stats.max_people, len(people))
             # Alerts come only from this frame's real detections (never from boxes the dashboard predicts).
             entries = rule.update(people, frame.captured_at, w, h)
-            snapshot = draw(frame.image, rule.zones, people, rule, "alert", len(stats.events) + len(entries)) if entries and evidence else None
+            stats.incidents += sum(not e.joined for e in entries)
+            snapshot = draw(frame.image, rule.zones, people, rule, "alert", stats.incidents) if entries and evidence else None
             for entry in entries:
                 event = build_event(entry, camera_id, session_id)
                 if evidence is not None:
                     event["evidence"] = snapshot_ref(camera_id, event["event_id"], frame.captured_at)
                 stats.events.append(event)
-                log.info("ENTRY zone=%s track=%s score=%.2f frame=%d -> sending %s",
-                         entry.zone_id, entry.track_id, entry.score, frame.index, event["event_id"])
+                log.info("ENTRY zone=%s track=%s score=%.2f frame=%d %s -> sending %s", entry.zone_id, entry.track_id, entry.score,
+                         frame.index, "joins the open incident" if entry.joined else "opens an incident", event["event_id"])
                 if event_log:
                     event_log.write({"type": "event_emitted", "frame": frame.index, "event": event})
                 publish(event)  # first, so the snapshot upload never delays the alert
@@ -135,7 +137,7 @@ def run_pipeline(
             # Events are already handed to the publisher above, so the preview never delays an alert.
             preview_due = preview is not None and preview.due()
             if annotated_path or show_window or preview_due:
-                img = draw(frame.image, rule.zones, people, rule, f"frame {frame.index}", len(stats.events))
+                img = draw(frame.image, rule.zones, people, rule, f"frame {frame.index}", stats.incidents)
                 if preview_due:
                     preview.submit(img, frame.captured_at)  # draw() returns a new array, so it is safe to hand over
                 if annotated_path:

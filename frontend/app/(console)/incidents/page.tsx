@@ -12,7 +12,7 @@ import IncidentReviewDialog from "@/components/console/IncidentReviewDialog";
 import { getIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
-import { EVENT_TYPES, eventLabel, matchesSearch, shortId } from "@/lib/incidents";
+import { entriesLabel, EVENT_TYPES, eventLabel, matchesSearch, shortId } from "@/lib/incidents";
 import { usePageShortcuts } from "@/lib/shortcuts";
 import { clockPKT, dayPKT, useNow } from "@/lib/time";
 import { useIncidents } from "@/lib/useIncidents";
@@ -284,7 +284,7 @@ export default function IncidentsPage() {
                         <span className="mt-1.5 block text-xs leading-4 text-ui-muted xl:hidden">
                           {[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")} / {zoneName(inc.zone_id)}
                         </span>
-                        <span className="mt-1 block text-[11px] leading-[13px] text-ui-muted xl:mt-[7px]">{shortId(inc.id)}</span>
+                        <span className="mt-1 block text-[11px] leading-[13px] text-ui-muted xl:mt-[7px]">{[shortId(inc.id), entriesLabel(inc)].filter(Boolean).join(" · ")}</span>
                       </td>
                       <td className="max-xl:hidden">
                         <span className="block text-sm leading-[17px]">{cameraName(inc.camera_id)}</span>
@@ -325,7 +325,7 @@ export default function IncidentsPage() {
                     <span className="mt-3 flex items-start justify-between gap-3">
                       <span className="min-w-0">
                         <span className="block truncate text-[13px] leading-4">{[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")}</span>
-                        <span className="mt-2 block truncate text-xs leading-4 text-ui-muted">{zoneName(inc.zone_id)}</span>
+                        <span className="mt-2 block truncate text-xs leading-4 text-ui-muted">{[entriesLabel(inc), zoneName(inc.zone_id)].filter(Boolean).join(" · ")}</span>
                       </span>
                       <IncidentStatusBadge status={inc.status} className="h-[25px]! w-[102px]! shrink-0 px-2! text-[11px]!" />
                     </span>

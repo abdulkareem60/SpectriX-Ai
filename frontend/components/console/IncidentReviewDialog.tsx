@@ -8,7 +8,7 @@ import { ReviewOutcomeLabel } from "../IncidentBadges";
 import Dialog, { CloseButton } from "./Dialog";
 import { acknowledgeIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
-import { eventLabel, shortId, snapshotUri } from "@/lib/incidents";
+import { entriesLabel, eventLabel, shortId, snapshots } from "@/lib/incidents";
 import { clockPKT, dayPKT } from "@/lib/time";
 import type { Incident } from "@/types/incident";
 
@@ -32,6 +32,9 @@ export default function IncidentReviewDialog({ incident, onClose, onUpdated }: P
 function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }) {
   const { state: auth, getToken } = useAuth();
   const [note, setNote] = useState("");
+  const [picture, setPicture] = useState(0);
+  const pictures = snapshots(incident);
+  const shown = pictures[picture] ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const acknowledged = incident.status === "acknowledged";
@@ -64,8 +67,25 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
 
       <div className="mt-6 grid gap-x-8 lg:mt-9 lg:grid-cols-[640px_1fr] lg:grid-rows-[auto_1fr]">
         <div className="lg:row-span-2">
-          <EvidenceImage uri={snapshotUri(incident)} />
-          <p className="mt-3 text-[11px] leading-4 text-ui-muted">Captured snapshot · not live video</p>
+          <EvidenceImage key={shown?.uri ?? "none"} uri={shown?.uri ?? null} />
+          <p className="mt-3 text-[11px] leading-4 text-ui-muted">
+            Captured snapshot{pictures.length > 1 && shown?.captured_at ? ` at ${clockPKT(shown.captured_at)}` : ""} · not live video
+          </p>
+          {pictures.length > 1 && (
+            <div role="group" aria-label="Snapshots of each entry" className="mt-2.5 flex flex-wrap gap-2" data-testid="entry-pictures">
+              {pictures.map((p, i) => (
+                <button
+                  key={p.uri}
+                  type="button"
+                  aria-pressed={i === picture}
+                  onClick={() => setPicture(i)}
+                  className={`flex h-9 items-center rounded-md px-3 text-xs font-medium max-sm:h-11 ${i === picture ? "bg-ui-active text-ui-text ring-1 ring-ui-accent" : "bg-ui-control hover:bg-ui-control-hover"}`}
+                >
+                  Entry {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mt-3 lg:mt-0">
@@ -76,6 +96,11 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
             <Detail label="Occurred · UTC+05:00">
               {dayPKT(incident.occurred_at)} · {clockPKT(incident.occurred_at)}
             </Detail>
+            {entriesLabel(incident) && (
+              <Detail label="Entries into the zone">
+                {incident.event_count} · last at {clockPKT(incident.last_event_at)}
+              </Detail>
+            )}
           </dl>
           <p className="mt-4 text-[11px] leading-[18px] text-ui-muted">
             Detection confidence {Math.round(incident.detection_score * 100)}%

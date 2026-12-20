@@ -162,7 +162,7 @@ export default function LiveMonitoring() {
       } else if (topic === "alert") {
         const e = m.event as { camera_id: string; zone_id: string; track_id: number };
         const name = liveCamera(e.camera_id)?.name ?? e.camera_id;
-        const line = `${new Date().toLocaleTimeString()} · Restricted zone entry on ${name}, person #${e.track_id}. Saved to incidents.`;
+        const line = `${new Date().toLocaleTimeString()} · ${m.joined ? `Another entry on ${name}. Added to the open incident.` : `Restricted zone entry on ${name}, person #${e.track_id}. Saved to incidents.`}`;
         setAlerts((a) => [line, ...a].slice(0, 5));
       }
     });

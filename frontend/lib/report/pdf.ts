@@ -100,12 +100,12 @@ export async function pdfReport({ items, choices, facts, notices, pictures }: Re
     autoTable(doc, {
       startY: y + 3,
       margin: { left: M, right: M, top: M, bottom: FOOT + 2 },
-      head: [["Incident", "Date and time", "Camera", "Zone", "Status", "Acknowledged"]],
-      body: items.map((i) => [shortId(i.id), dateTimePKT(i.occurred_at), cameraName(i.camera_id), zoneName(i.zone_id), statusLabel(i.status), i.acknowledged_at ? dateTimePKT(i.acknowledged_at) : "–"]),
+      head: [["Incident", "Date and time", "Entries", "Camera", "Zone", "Status", "Acknowledged"]],
+      body: items.map((i) => [shortId(i.id), dateTimePKT(i.occurred_at), String(i.event_count), cameraName(i.camera_id), zoneName(i.zone_id), statusLabel(i.status), i.acknowledged_at ? dateTimePKT(i.acknowledged_at) : "–"]),
       theme: "plain",
       styles: { font: "helvetica", fontSize: 8.5, textColor: INK, cellPadding: { vertical: 1.8, horizontal: 1.5 }, lineColor: LINE, lineWidth: { bottom: 0.2 }, overflow: "linebreak" },
       headStyles: { fontStyle: "bold", textColor: MUTED },
-      columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 33 }, 4: { cellWidth: 25 }, 5: { cellWidth: 33 } },
+      columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 33 }, 2: { cellWidth: 14 }, 5: { cellWidth: 25 }, 6: { cellWidth: 33 } },
       rowPageBreak: "avoid",
       willDrawCell: (d) => {
         if (!plain(d.cell.text.join(""))) d.cell.text = [];
@@ -147,6 +147,7 @@ function details(doc: jsPDF, items: Incident[], notes: boolean, snapshots: boole
       [`${shortId(i.id)} · ${statusLabel(i.status)}`, { bold: true, size: 10 }],
       [`${dateTimePKT(i.occurred_at)} (UTC+05:00)`, {}],
       [`${cameraName(i.camera_id)} · ${zoneName(i.zone_id)}`, {}],
+      ...(i.event_count > 1 ? ([[`${i.event_count} entries, last ${dateTimePKT(i.last_event_at)}`, {}]] as [string, object][]) : []),
       ...(i.acknowledged_at ? ([[`Acknowledged ${dateTimePKT(i.acknowledged_at)}`, { color: MUTED }]] as [string, object][]) : []),
       ...(note ? ([["Note", { color: MUTED }], [note, {}]] as [string, object][]) : []),
     ];

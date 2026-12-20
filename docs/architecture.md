@@ -52,7 +52,7 @@ The worker's parts talk only through small data types (`Frame`, `TrackedPerson`,
 
 The worker and the API share **vision event v1**: [`contracts/vision-event.v1.schema.json`](../contracts/vision-event.v1.schema.json). The fields, rules and examples are explained in [`contracts/README.md`](../contracts/README.md). Key points:
 - The only event type is `restricted_zone_entry`. New features need a new type in a reviewed contract PR.
-- `event_id` is unique per message and **reused on every retry**. `idempotency_key` is stable for one real-world occurrence: `<camera>:<zone>:<session>:<track>:restricted_zone_entry`, with `.v2`, `.v3` … for re-entries after the cooldown.
+- `event_id` is unique per message and **reused on every retry**. `idempotency_key` is stable for one real-world occurrence: `<camera>:<zone>:<session>:<track>:restricted_zone_entry`, with `.v2`, `.v3` … for re-entries after the cooldown. Entries within the cooldown reuse the open incident's key, so the API counts them in that incident.
 - The API's request model and both the backend and worker tests check payloads against this schema, so code and contract cannot drift silently.
 
 The API's incident response shape is shown in [`contracts/examples/incident.v1.json`](../contracts/examples/incident.v1.json).

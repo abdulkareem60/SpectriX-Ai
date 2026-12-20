@@ -53,15 +53,49 @@ def test_short_tracking_gap_does_not_create_a_new_alert() -> None:
     assert len(play(rule(reentry_cooldown_seconds=0), frames)) == 1
 
 
-def test_long_gap_forgets_track_and_alerts_again_with_visit_1() -> None:
+def test_long_gap_forgets_track_and_alerts_again_as_a_new_visit() -> None:
     frames = [[person(1, True)]] * 5 + [[]] * 40 + [[person(1, True)]] * 5  # lost for 4 s > 2 s gap
     events = play(rule(reentry_cooldown_seconds=0), frames)
-    assert [e.visit for e in events] == [1, 1]  # same idempotency key -> the API merges it into the same incident
+    assert [(e.visit, e.joined) for e in events] == [(1, False), (2, False)]  # a reused visit number would hide it in the old incident
 
 
-def test_reentry_within_cooldown_is_suppressed() -> None:
-    frames = [[person(1, True)]] * 5 + [[person(1, False)]] * 5 + [[person(1, True)]] * 5  # back after 1 s
-    assert len(play(rule(reentry_cooldown_seconds=10), frames)) == 1
+def test_reentry_within_cooldown_joins_the_open_incident() -> None:
+    frames = [[person(1, True)]] * 5 + [[person(1, False)]] * 40 + [[person(1, True)]] * 5  # back after 4 s
+    assert [(e.visit, e.joined) for e in play(rule(track_gap_seconds=60), frames)] == [(1, False), (2, True)]
+
+
+def test_standing_on_the_edge_does_not_inflate_the_count() -> None:
+    frames = ([[person(1, True)]] * 4 + [[person(1, False)]] * 4) * 11  # in and out every 0.8 s for 8.8 s
+    assert len(play(rule(), frames)) <= 3
+
+
+def walk(*visits: tuple[float, int], fps: float = 10.0, seconds: float = 100) -> list[list[TrackedPerson]]:
+    """Each visit: 2 s inside from `start`, under that track ID."""
+    return [[person(t, True) for start, t in visits if start <= i / fps < start + 2] for i in range(int(seconds * fps))]
+
+
+def test_new_track_ids_within_the_window_join_one_incident() -> None:
+    """The staging walk of 2026-12-20: one person, four track IDs, alerts 0, 22, 41 and 54 s in."""
+    events = play(rule(reentry_cooldown_seconds=30, track_gap_seconds=5), walk((0, 1), (22, 3), (41, 4), (54, 5)))
+    assert [(e.track_id, e.joined, e.incident_track_id) for e in events] == [(1, False, 1), (3, True, 1), (4, False, 4), (5, True, 4)]
+
+
+def test_window_is_not_extended_by_joining_entries() -> None:
+    events = play(rule(reentry_cooldown_seconds=30, track_gap_seconds=5), walk(*((s, s) for s in range(0, 100, 10))))
+    assert [e.track_id for e in events if not e.joined] == [0, 30, 60, 90]  # going in and out all the time still alerts
+
+
+def test_zones_have_their_own_incident() -> None:
+    r = RestrictedZoneRule([ZONE, Zone("zone-b", "B", ZONE.points)], confirm_frames=3)
+    assert [(e.zone_id, e.joined) for e in play(r, [[person(1, True)]] * 5)] == [("zone-a", False), ("zone-b", False)]
+
+
+def test_redrawn_zone_opens_a_new_incident_under_a_new_key() -> None:
+    r = rule()
+    first = play(r, [[person(1, True)]] * 5)
+    r.set_zones([Zone("zone-a", "A", ((0.6, 0.0), (1.0, 0.0), (1.0, 1.0), (0.6, 1.0)))])
+    second = play(r, [[person(1, True)]] * 5, start=T0 + timedelta(seconds=2))
+    assert [(e.joined, e.incident_visit) for e in first + second] == [(False, 1), (False, 2)]
 
 
 def test_reentry_after_cooldown_alerts_with_next_visit_number() -> None:
@@ -74,9 +108,9 @@ def test_low_score_frames_do_not_count() -> None:
     assert play(rule(), [[person(1, True, score=0.3)]] * 20) == []
 
 
-def test_two_people_each_alert_once() -> None:
+def test_two_people_together_are_two_entries_of_one_incident() -> None:
     events = play(rule(), [[person(1, True), person(2, True), person(3, False)]] * 30)
-    assert sorted(e.track_id for e in events) == [1, 2]
+    assert sorted((e.track_id, e.joined) for e in events) == [(1, False), (2, True)]  # both counted, one alert
 
 
 def test_score_is_highest_during_confirmation() -> None:
