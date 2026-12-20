@@ -29,7 +29,7 @@ Accuracy targets are **to be agreed after the baseline** measurements in [accura
 | 8 | Camera health | Planned | Abdul Kareem, Musaykah |
 | 9 | Registered-person recognition | Planned; needs validation | Hania, Abdul Kareem |
 | 10 | Unattended objects | Planned; needs validation | Hania |
-| 11 | PDF and XLSX reports | Planned | Musaykah, Abdul Kareem |
+| 11 | PDF and XLSX reports | Built | Musaykah, Abdul Kareem |
 | 12 | Possible fall detection | Planned; needs validation | Hania |
 
 The Next.js frontend (Minal: monitoring, cameras, zone editing; Musaykah: incidents, evidence, reports) has **no code in the repository yet**. Every user-facing criterion below is therefore planned, even where the backend part exists.
@@ -223,11 +223,11 @@ These apply to every feature.
 
 **Key behaviour.** Generated from stored incidents with the same filters as search. Times in PKT. The report states that detections are possible events unless reviewed.
 
-**Status: Planned.** No report code exists.
+**Status: Built.** The Reports page makes both files in the browser (`frontend/lib/report/`) from `GET /v1/incidents`; nothing is uploaded or stored. Limits: the newest 1,000 incidents of a period and snapshots for the newest 100, both stated in the report. The page is for supervisors and admins, but every operator can read the same incidents through the API.
 
 **Acceptance criteria**
-- [ ] For a given filter, the PDF and XLSX contain the same incidents as the API returns.
-- [ ] XLSX opens in Excel with one row per incident and correct types (dates as dates).
+- [x] For a given filter, the PDF and XLSX contain the same incidents as the API returns.
+- [x] XLSX opens in Excel with one row per incident and correct types (dates as dates).
 - [ ] Reports are available only to authorised roles.
 
 ## 12. Possible fall detection

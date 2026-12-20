@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, FileSearch, FileText, Info, Loader } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import IncidentsStateMessage from "@/components/IncidentsStateMessage";
@@ -26,6 +26,8 @@ import {
   timePKT,
   zoneOptions,
 } from "@/lib/insights";
+import { toApiError } from "@/lib/api";
+import { createReport, download, matchesReport } from "@/lib/report";
 import { useNow } from "@/lib/time";
 import { useIncidentPeriod } from "@/lib/useIncidentPeriod";
 import type { Incident, IncidentStatus } from "@/types/incident";
@@ -84,7 +86,7 @@ export default function ReportsPage() {
 }
 
 function Reports() {
-  const { state: auth } = useAuth();
+  const { state: auth, getToken } = useAuth();
   const now = useNow();
   const today = now === null ? null : pktDay(now);
   const [key, setKey] = useState<PeriodKey>("7d");
@@ -97,18 +99,38 @@ function Reports() {
   const [notes, setNotes] = useState(true);
   const [format, setFormat] = useState<"pdf" | "xlsx">("pdf");
   const [reviewing, setReviewing] = useState<Incident | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
+  const working = useRef(false);
 
   const period = today === null ? null : periodFor(key, today, custom);
   const range = period && periodRange(period);
   const { state, reload, applyUpdate } = useIncidentPeriod(range?.from ?? null, range?.to ?? null);
   const all = state.phase === "ready" ? state.items : [];
-  const items = all.filter((i) => (!camera || i.camera_id === camera) && (!zone || i.zone_id === zone) && (!status || i.status === status));
+  const items = all.filter((i) => matchesReport(i, { camera, zone, status }));
   const cameras = cameraOptions(all, PREVIEW_CAMERA_ID ? [PREVIEW_CAMERA_ID] : []);
   const zones = zoneOptions(all);
   const uid = auth.status === "signed-in" ? auth.user.uid : null;
 
   const choosePeriod = (k: PeriodKey) => (k === "custom" ? setRangeOpen(true) : setKey(k));
   const formatLabel = format === "pdf" ? "PDF" : "XLSX";
+
+  const create = async () => {
+    if (!period || auth.status !== "signed-in" || working.current) return;
+    working.current = true;
+    setOutcome(null);
+    try {
+      const file = await createReport({ format, period, camera, zone, status, snapshots, notes }, { name: auth.email ?? "a signed-in user" }, getToken, setProgress);
+      download(file.blob, file.name);
+      setOutcome({ ok: true, text: [`${formatLabel} report created with ${file.count} ${file.count === 1 ? "incident" : "incidents"}: ${file.name}.`, ...file.notices].join(" ") });
+    } catch (e) {
+      console.error("Report:", e);
+      setOutcome({ ok: false, text: `The report wasn’t created. ${toApiError(e).message}` });
+    } finally {
+      working.current = false;
+      setProgress(null);
+    }
+  };
 
   const formAndFile = (
     <>
@@ -134,16 +156,20 @@ function Reports() {
       </div>
       <button
         type="button"
-        disabled
-        aria-describedby="report-file-unavailable"
-        className="mt-3 flex h-11 w-full cursor-not-allowed items-center justify-center rounded-md bg-ui-solid text-[13px] font-semibold text-ui-on-solid opacity-45"
+        onClick={() => void create()}
+        disabled={!!progress || state.phase !== "ready"}
+        data-testid="create-report"
+        className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-md bg-ui-solid text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
       >
-        Create {formatLabel} report
+        {progress && <Loader size={16} className="animate-spin" aria-hidden />}
+        {progress ?? `Create ${formatLabel} report`}
       </button>
-      <p id="report-file-unavailable" className="mt-2.5 flex gap-2 text-xs leading-[18px] text-ui-muted">
-        <Info size={14} className="mt-0.5 shrink-0 text-ui-warn" aria-hidden />
-        <span>Report files aren’t available yet. Check results shows the incidents a report will list.</span>
-      </p>
+      {outcome && (
+        <p className={`mt-2.5 flex gap-2 text-xs leading-[18px] ${outcome.ok ? "text-ui-muted" : "text-ui-danger-text"}`} role={outcome.ok ? "status" : "alert"} data-testid="report-outcome">
+          {outcome.ok ? <Check size={14} className="mt-0.5 shrink-0 text-ui-ok" aria-hidden /> : <Info size={14} className="mt-0.5 shrink-0" aria-hidden />}
+          <span className="min-w-0 break-words">{outcome.text}</span>
+        </p>
+      )}
     </div>
   );
 
