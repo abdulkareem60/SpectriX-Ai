@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     # browser, never the camera's own URL or password. Cameras without an entry fall back to the JPEG preview.
     camera_live_urls: str = ""
 
+    # Notifications on phones and laptops (Web Push). Empty: the feature is off and the dashboard says so.
+    # Create a key with scripts/make_push_key.py. Changing it ends every existing subscription.
+    vapid_private_key: SecretStr = SecretStr("")
+    # Who push services can contact about this sender: an https address or mailto:. No personal address is needed.
+    vapid_subject: str = "https://spectrixai.vercel.app"
+
     # Local development only. Google/Firebase SDKs read these from the process environment.
     firestore_emulator_host: str = ""
     firebase_auth_emulator_host: str = ""

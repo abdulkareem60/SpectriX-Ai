@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Header, Path, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime
 
@@ -15,6 +15,7 @@ from ..dependencies import (
     get_incident_service,
     get_live_hub,
     get_preview_store,
+    get_push_service,
     get_repository,
     get_zone_service,
 )
@@ -23,17 +24,20 @@ from ..repositories.base import IncidentRepository
 from ..schemas.events import EventType, IngestResult, VisionEventV1
 from ..schemas.incidents import AcknowledgeRequest, Incident, IncidentFilters, IncidentList, IncidentStatus
 from ..schemas.live import DetectionFrame, LiveVideo
+from ..schemas.push import PushConfig, PushEndpoint, PushSubscribe
 from ..schemas.zones import WorkerZoneList, ZoneList, ZoneV1
 from ..security import Principal, require_operator, require_worker, require_zone_editor
 from ..services.evidence import EvidenceService, parse_file_name
 from ..services.incidents import IncidentService
 from ..services.live import LiveHub, sse
 from ..services.previews import PreviewStore
+from ..services.push import PushService
 from ..services.zones import ZoneService
 
 Service = Annotated[IncidentService, Depends(get_incident_service)]
 Operator = Annotated[Principal, Depends(require_operator)]
 Hub = Annotated[LiveHub, Depends(get_live_hub)]
+Push = Annotated[PushService, Depends(get_push_service)]
 
 health_router = APIRouter(tags=["health"])
 v1 = APIRouter(prefix="/v1")
@@ -50,10 +54,12 @@ def health(repo: Annotated[IncidentRepository, Depends(get_repository)]) -> JSON
 
 @v1.post("/events", tags=["worker"], response_model=IngestResult, status_code=201, dependencies=[Depends(require_worker)],
          responses={200: {"description": "Duplicate or merged event", "model": IngestResult}})
-def ingest_event(event: VisionEventV1, response: Response, service: Service, hub: Hub) -> IngestResult:
+def ingest_event(event: VisionEventV1, response: Response, service: Service, hub: Hub, push: Push, background: BackgroundTasks) -> IngestResult:
     result, incident = service.ingest_with_incident(event)
     if result.outcome != "created":
         response.status_code = 200
+    else:
+        background.add_task(push.notify_incident, incident)  # after the answer; once per incident, not per event
     if result.outcome != "duplicate":
         # Push to open dashboards right away; they no longer wait for their next incident refresh.
         hub.publish("incident", {"outcome": result.outcome, "event_id": str(event.event_id),
@@ -278,3 +284,31 @@ def get_evidence(camera_id: CameraId, file_name: EvidenceFile, _: Operator, serv
     if item.captured_at is not None:
         headers["X-Captured-At"] = item.captured_at.isoformat()
     return Response(content=item.image, media_type="image/jpeg", headers=headers)
+
+
+# ---------------------------------------------------------------- notifications on phones and laptops
+@v1.get("/push/config", tags=["notifications"], response_model=PushConfig)
+def get_push_config(_: Operator, push: Push) -> PushConfig:
+    """The key browsers subscribe with, or null when notifications are not set up on this server."""
+    return PushConfig(public_key=push.public_key)
+
+
+@v1.put("/push/subscription", tags=["notifications"], status_code=204, responses={503: {"description": "Not set up (push_disabled)"}})
+def put_push_subscription(sub: PushSubscribe, principal: Operator, push: Push) -> Response:
+    """Send new incidents to this browser. Repeating it renews the subscription (it ends 30 days after the last renewal)."""
+    push.subscribe(sub, principal.uid)
+    return Response(status_code=204)
+
+
+@v1.post("/push/subscription/remove", tags=["notifications"], status_code=204)
+def remove_push_subscription(sub: PushEndpoint, _: Operator, push: Push) -> Response:
+    push.unsubscribe(sub.endpoint)
+    return Response(status_code=204)
+
+
+@v1.post("/push/test", tags=["notifications"], status_code=204,
+         responses={404: {"description": "This device is not subscribed"}, 502: {"description": "Refused by the push service"}})
+def send_test_push(sub: PushEndpoint, principal: Operator, push: Push) -> Response:
+    """A test notification to the caller's own device. Creates no incident."""
+    push.send_test(sub.endpoint, principal.uid)
+    return Response(status_code=204)

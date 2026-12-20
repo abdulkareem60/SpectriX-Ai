@@ -137,6 +137,11 @@ export async function listIncidents(token: string, query: IncidentQuery = {}, si
   return { items: body.items, next_cursor: typeof body.next_cursor === "string" ? body.next_cursor : null };
 }
 
+/** GET /v1/incidents/{id} (operator ID token required). */
+export async function getIncident(token: string, incidentId: string, signal?: AbortSignal): Promise<Incident> {
+  return (await request(`/v1/incidents/${encodeURIComponent(incidentId)}`, { token, signal })) as Incident;
+}
+
 /**
  * POST /v1/incidents/{id}/acknowledge (operator ID token required). The API records who and when. Repeating it is
  * harmless: the first acknowledgement and its note are kept, so use the returned incident, not what was sent.
@@ -219,3 +224,18 @@ export async function fetchEvidence(token: string, uri: string, signal?: AbortSi
   if (!res.ok) throw errorFrom(res, await res.json().catch(() => undefined));
   return res.blob();
 }
+
+/** GET /v1/push/config: the key to subscribe with, or null when the server has no notifications. */
+export async function fetchPushKey(token: string): Promise<string | null> {
+  const body = (await request("/v1/push/config", { token })) as { public_key?: unknown } | null;
+  return typeof body?.public_key === "string" ? body.public_key : null;
+}
+
+async function command(path: string, init: RequestInit_): Promise<void> {
+  const res = await send(path, init);
+  if (!res.ok) throw errorFrom(res, await res.json().catch(() => undefined));
+}
+
+export const savePush = (token: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => command("/v1/push/subscription", { token, method: "PUT", json: sub });
+export const removePush = (token: string, endpoint: string) => command("/v1/push/subscription/remove", { token, method: "POST", json: { endpoint } });
+export const sendTestPush = (token: string, endpoint: string) => command("/v1/push/test", { token, method: "POST", json: { endpoint } });

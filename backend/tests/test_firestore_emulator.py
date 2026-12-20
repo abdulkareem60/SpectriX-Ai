@@ -138,3 +138,20 @@ def test_firestore_lists_only_current_zones_of_one_camera(zones) -> None:
     listed = service.list_for_worker("cam-demo-plaza")
     assert [(z.zone_id, z.version, z.enabled) for z in listed] == [("zone-a-door", 1, True), ("zone-south-lawn", 2, False)]
     assert service.list_for_worker("cam-none") == []
+
+
+def test_push_subscriptions_round_trip() -> None:
+    from datetime import UTC, datetime
+
+    from app.repositories.firestore import FirestorePushRepository, make_client
+    from app.schemas.push import StoredSubscription
+
+    repo = FirestorePushRepository(make_client("demo-nigahsense"))
+    key = uuid.uuid4().hex
+    sub = StoredSubscription(endpoint="https://fcm.googleapis.com/fcm/send/x", p256dh="p", auth="a", uid="op-1", saved_at=datetime.now(UTC))
+    repo.save(key, sub)
+    assert repo.get(key) == sub
+    assert dict(repo.list())[key] == sub
+    repo.delete(key)
+    repo.delete(key)  # removing it twice is harmless
+    assert repo.get(key) is None

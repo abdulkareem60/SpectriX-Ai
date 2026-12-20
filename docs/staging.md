@@ -54,6 +54,7 @@ The API and the website need each other's addresses, so go in this order. Each s
    | `WORKER_API_KEYS` | one generated key per teammate who runs a worker, comma-separated |
    | `CAMERA_LIVE_URLS` | optional, for live video: `cam-staging=http://127.0.0.1:8889/cam-staging/whep` (see [`live-video.md`](live-video.md)) |
    | `CORS_ORIGINS` | the website address, `https://<project>.vercel.app`, no trailing slash (use `http://localhost:3000` until it exists) |
+   | `VAPID_PRIVATE_KEY` | optional, for phone and laptop notifications (secret): see section 6 |
    | `GCP_SERVICE_ACCOUNT_JSON` | the whole service-account JSON (secret). The container writes it to a private temp file at start and removes it from the environment |
 
    Do not set any emulator variables. In `production` the API refuses to start if they are set.
@@ -109,6 +110,13 @@ On the laptop that has the camera, in `worker/`, after the normal worker setup (
    .venv\Scripts\python -m nigah_worker --config runtime\staging.toml
    ```
    The log must say it loaded zone `zone-staging-right` from the API. Agree who runs the worker; two workers on `cam-staging` would both send incidents and previews.
+
+### 6. Notifications on phones and laptops (optional)
+
+1. From `backend/`: `.venv\Scripts\python scripts\make_push_key.py | Set-Clipboard`, then paste it as `VAPID_PRIVATE_KEY` in Render's environment. Make it once: a new key ends every existing subscription.
+2. On each device: sign in, open **Settings**, turn on **Incident notifications**, allow them, then **Send a test**. On an iPhone (iOS 16.4 or later), first use Share, **Add to Home Screen**, and open the site from there.
+
+Each new incident sends one notification to every subscribed device. Signing out stops them on that device, and a device on which nobody opens the dashboard for 30 days is dropped. Disabling a login does **not** stop devices already subscribed with it: delete its documents in `push_subscriptions` as well.
 
 ## Each testing session
 

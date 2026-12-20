@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
-from app.dependencies import get_evidence_repository, get_live_hub, get_preview_store, get_repository, get_zone_repository
+from app.dependencies import get_evidence_repository, get_live_hub, get_preview_store, get_push_repository, get_repository, get_zone_repository
 from app.main import create_app
-from app.repositories.memory import MemoryEvidenceRepository, MemoryIncidentRepository, MemoryZoneRepository
+from app.repositories.memory import MemoryEvidenceRepository, MemoryIncidentRepository, MemoryPushRepository, MemoryZoneRepository
 from app.security import get_token_verifier
 from app.services.live import LiveHub
 from app.services.previews import PreviewStore
@@ -66,8 +66,13 @@ def evidence_repo() -> MemoryEvidenceRepository:
 
 
 @pytest.fixture
+def push_repo() -> MemoryPushRepository:
+    return MemoryPushRepository()
+
+
+@pytest.fixture
 def app(settings: Settings, repo: MemoryIncidentRepository, zone_repo: MemoryZoneRepository,
-        preview_store: PreviewStore, hub: LiveHub, evidence_repo: MemoryEvidenceRepository):
+        preview_store: PreviewStore, hub: LiveHub, evidence_repo: MemoryEvidenceRepository, push_repo: MemoryPushRepository):
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_repository] = lambda: repo
@@ -75,6 +80,7 @@ def app(settings: Settings, repo: MemoryIncidentRepository, zone_repo: MemoryZon
     app.dependency_overrides[get_preview_store] = lambda: preview_store
     app.dependency_overrides[get_live_hub] = lambda: hub
     app.dependency_overrides[get_evidence_repository] = lambda: evidence_repo
+    app.dependency_overrides[get_push_repository] = lambda: push_repo
     app.dependency_overrides[get_token_verifier] = lambda: FakeVerifier()
     return app
 

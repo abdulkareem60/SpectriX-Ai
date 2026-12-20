@@ -104,6 +104,8 @@ Set in `backend/.env` (see [`backend/.env.example`](backend/.env.example)). Neve
 | `OPERATOR_ROLES` | No | Custom-claim roles allowed on operator endpoints (default `operator,supervisor,admin`) |
 | `ZONE_EDITOR_ROLES` | No | Roles allowed to create or change zones (default `supervisor,admin`); each must also be in `OPERATOR_ROLES` |
 | `CORS_ORIGINS` | No | Allowed frontend origins (default `http://localhost:3000`) |
+| `VAPID_PRIVATE_KEY` | No | Turns on phone and laptop notifications. Make one with `scripts/make_push_key.py`. A secret; empty means off |
+| `VAPID_SUBJECT` | No | Contact address push services see, `https://` or `mailto:` (default: the website) |
 | `FIRESTORE_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Local only | Emulator addresses. The app refuses to start with these in production |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Production only | Path to a service-account key kept outside the repo, or omit to use the host identity |
 
@@ -124,6 +126,10 @@ All errors use `{"error": {"code", "message", "details?"}}`. Timestamps are UTC;
 | `GET /v1/worker/cameras/{camera_id}/zones` | Vision worker (`X-Worker-Key`) | Every current zone on the camera (the worker uses the enabled ones); empty list if none |
 | `PUT /v1/worker/cameras/{camera_id}/preview` | Vision worker (`X-Worker-Key`) | Raw `image/jpeg` body (≤ 512 KB) with optional `X-Captured-At`. Replaces the camera's latest preview frame, kept in memory only. `204` |
 | `GET /v1/cameras/{camera_id}/preview` | Operator | The latest preview JPEG, with `X-Preview-Age-Seconds` (by the API's clock) and `X-Captured-At`. `404 preview_not_available` before the first frame |
+| `GET /v1/push/config` | Operator | `{"public_key"}` for subscribing to notifications; `null` when they are not set up |
+| `PUT /v1/push/subscription` | Operator | Send new incidents to this browser (a `PushSubscription`). Repeat it to renew; it ends after 30 days without renewal. `204` |
+| `POST /v1/push/subscription/remove` | Operator | Body `{"endpoint"}`. Stops them. `204` |
+| `POST /v1/push/test` | Operator | Body `{"endpoint"}`. A test notification to the caller's own device; no incident is created. `204` |
 
 **Operator** means a Firebase ID token (`Authorization: Bearer <token>`) whose custom claim `role` is in `OPERATOR_ROLES`. Without a token the API returns 401; with the wrong role, 403.
 

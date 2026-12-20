@@ -10,6 +10,7 @@ import {
 } from "firebase/auth";
 import { configProblems } from "@/lib/config";
 import { getFirebaseAuth } from "@/lib/firebase";
+import { renewPush, turnOffPush } from "@/lib/push";
 
 export type AuthState =
   | { status: "loading" }
@@ -62,9 +63,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await signInWithEmailAndPassword(getFirebaseAuth(), email, password);
   }, []);
 
+  const uid = state.status === "signed-in" ? state.user.uid : null;
+  useEffect(() => {
+    if (uid) renewPush(getToken, uid).catch((e) => console.warn("Notifications were not renewed:", e));
+  }, [uid, getToken]);
+
   const signOut = useCallback(async () => {
+    // A signed-out device must not keep getting alerts. Signing out never waits long for this.
+    await Promise.race([
+      getToken()
+        .then(turnOffPush)
+        .catch((e) => console.warn("Notifications were not removed from the server:", e)),
+      new Promise((done) => setTimeout(done, 3000)),
+    ]);
     await firebaseSignOut(getFirebaseAuth());
-  }, []);
+  }, [getToken]);
 
   const value = useMemo(() => ({ state, getToken, signIn, signOut }), [state, getToken, signIn, signOut]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

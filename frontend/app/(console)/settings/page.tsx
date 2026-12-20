@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { setTheme, useIsDark } from "@/components/ThemeToggle";
 import { quietButton, solidButton } from "@/components/StatePanel";
+import NotificationSettings from "@/components/NotificationSettings";
 import Switch from "@/components/Switch";
 import { MONITORED_CAMERA, RECORDED_CAMERAS, SITE_NAME } from "@/lib/cameras";
 import { setShortcutsEnabled, useShortcutsEnabled } from "@/lib/shortcuts";
@@ -29,6 +30,7 @@ export default function SettingsPage() {
           <h2 className="text-[17px] font-semibold leading-[21px]">Preferences</h2>
           <Switch label="Dark theme" hint="Recommended for control rooms" on={dark} onChange={setTheme} />
           <Switch label="Single-key shortcuts" hint="Search, filter and review incidents from the keyboard" on={shortcuts} onChange={setShortcutsEnabled} />
+          <NotificationSettings />
         </section>
 
         <section className={card}>

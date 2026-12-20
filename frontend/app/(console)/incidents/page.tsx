@@ -1,13 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronDown, ListFilter, Search, X } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import IncidentsStateMessage from "@/components/IncidentsStateMessage";
 import { IncidentStatusBadge } from "@/components/IncidentBadges";
 import StatePanel, { quietButton, solidButton } from "@/components/StatePanel";
 import { useConsoleData } from "@/components/console/ConsoleData";
 import IncidentFiltersDialog, { type IncidentFilters, dateOptions } from "@/components/console/IncidentFiltersDialog";
 import IncidentReviewDialog from "@/components/console/IncidentReviewDialog";
+import { getIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
 import { EVENT_TYPES, eventLabel, matchesSearch, shortId } from "@/lib/incidents";
@@ -34,6 +36,28 @@ export default function IncidentsPage() {
     occurredFrom: filters.date?.from,
     occurredTo: filters.date?.to,
   });
+
+  // A notification opens /incidents?incident=<id>: show that incident, even when it is not in the list below.
+  const { state: auth, getToken } = useAuth();
+  const signedIn = auth.status === "signed-in";
+  const [linkError, setLinkError] = useState("");
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("incident");
+    if (!signedIn || !id) return;
+    let current = true;
+    (async () => {
+      try {
+        const incident = await getIncident(await getToken(), id);
+        if (current) setReviewing(incident);
+      } catch (e) {
+        if (current) setLinkError(`The incident from the notification couldn’t be opened. ${toApiError(e).message}`);
+      }
+      if (current) window.history.replaceState(null, "", "/incidents"); // a reload must not open it again
+    })();
+    return () => {
+      current = false;
+    };
+  }, [signedIn, getToken]);
 
   const loaded = state.phase === "ready" ? state.items : [];
   const items = loaded.filter((i) => matchesSearch(i, query) && (!filters.type || i.event_type === filters.type));
@@ -103,6 +127,12 @@ export default function IncidentsPage() {
           )}
         </div>
       </div>
+
+      {linkError && (
+        <p className="mt-4 rounded-md bg-ui-danger-bg px-3.5 py-2.5 text-xs text-ui-danger-text" role="alert">
+          {linkError}
+        </p>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-x-[29px] gap-y-2 md:-mt-2">
         <button

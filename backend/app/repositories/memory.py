@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from ..schemas.incidents import Incident, IncidentFilters
+from ..schemas.push import StoredSubscription
 from ..schemas.zones import ZoneV1
 from .base import (
     ApplyEvent,
@@ -34,6 +35,28 @@ class MemoryEvidenceRepository:
     def get(self, camera_id: str, event_id: str) -> StoredEvidence | None:
         with self._lock:
             return self._items.get((camera_id, event_id))
+
+
+class MemoryPushRepository:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[str, StoredSubscription] = {}
+
+    def save(self, key: str, sub: StoredSubscription) -> None:
+        with self._lock:
+            self._items[key] = sub
+
+    def get(self, key: str) -> StoredSubscription | None:
+        with self._lock:
+            return self._items.get(key)
+
+    def list(self) -> list[tuple[str, StoredSubscription]]:
+        with self._lock:
+            return list(self._items.items())
+
+    def delete(self, key: str) -> None:
+        with self._lock:
+            self._items.pop(key, None)
 
 
 def _matches(i: Incident, f: IncidentFilters) -> bool:

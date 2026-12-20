@@ -4,6 +4,7 @@ Layout:
   incidents/{incident_id}                   incident metadata and evidence references only
   incidents/{incident_id}/events/{event_id} one small record per accepted worker event (for duplicate detection)
   evidence/{camera_id}__{event_id}          the alert snapshot (JPEG) that an incident's evidence reference points to
+  push_subscriptions/{sha256 of endpoint}   a browser that asked for notifications
 """
 
 import os
@@ -16,6 +17,7 @@ from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..schemas.incidents import Incident, IncidentFilters
+from ..schemas.push import StoredSubscription
 from ..schemas.zones import ZoneV1
 from .base import (
     ApplyEvent,
@@ -147,6 +149,28 @@ class FirestoreEvidenceRepository:
             return None
         d = snap.to_dict() or {}
         return StoredEvidence(d["camera_id"], bytes(d["image"]), d.get("captured_at"), d["stored_at"])
+
+
+# ---------------------------------------------------------------- notifications
+PUSH_SUBSCRIPTIONS = "push_subscriptions"
+
+
+class FirestorePushRepository:
+    def __init__(self, client: firestore.Client) -> None:
+        self._col = client.collection(PUSH_SUBSCRIPTIONS)
+
+    def save(self, key: str, sub: StoredSubscription) -> None:
+        self._col.document(key).set(sub.model_dump(mode="python"))
+
+    def get(self, key: str) -> StoredSubscription | None:
+        snap = self._col.document(key).get()
+        return StoredSubscription.model_validate(snap.to_dict()) if snap.exists else None
+
+    def list(self) -> list[tuple[str, StoredSubscription]]:
+        return [(s.id, StoredSubscription.model_validate(s.to_dict())) for s in self._col.stream()]
+
+    def delete(self, key: str) -> None:
+        self._col.document(key).delete()
 
 
 # ---------------------------------------------------------------- zones

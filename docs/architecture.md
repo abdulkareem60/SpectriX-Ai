@@ -65,6 +65,7 @@ The API's incident response shape is shown in [`contracts/examples/incident.v1.j
 |---|---|
 | `incidents/{incident_id}` | One document per occurrence: type, camera, zone, track, status, review outcome, highest score, first and last time, event count, evidence references, acknowledgement |
 | `incidents/{incident_id}/events/{event_id}` | One small record per accepted worker event, used to detect duplicates |
+| `push_subscriptions/{hash}` | One browser that asked for notifications: its push address and keys, the user ID and when it was last renewed |
 
 - `incident_id` is `inc_` plus a hash of the `idempotency_key`, so repeated events land on the same document.
 - Writes run in a Firestore transaction.

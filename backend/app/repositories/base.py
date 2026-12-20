@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from ..schemas.incidents import Incident, IncidentFilters
+from ..schemas.push import StoredSubscription
 from ..schemas.zones import ZoneV1
 
 IngestOutcome = Literal["created", "merged", "duplicate"]
@@ -59,6 +60,20 @@ class IncidentRepository(Protocol):
 
     def ping(self) -> None:
         """Raise if storage is unreachable."""
+        ...
+
+
+class PushRepository(Protocol):
+    """Browsers that asked for notifications, by subscription ID (a hash of the push endpoint)."""
+
+    def save(self, key: str, sub: StoredSubscription) -> None: ...
+
+    def get(self, key: str) -> StoredSubscription | None: ...
+
+    def list(self) -> list[tuple[str, StoredSubscription]]: ...
+
+    def delete(self, key: str) -> None:
+        """Remove it if it exists."""
         ...
 
 

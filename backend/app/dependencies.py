@@ -6,12 +6,13 @@ from typing import Annotated
 from fastapi import Depends
 
 from .config import Settings, get_settings
-from .repositories.base import EvidenceRepository, IncidentRepository, ZoneRepository
-from .repositories.memory import MemoryEvidenceRepository, MemoryIncidentRepository, MemoryZoneRepository
+from .repositories.base import EvidenceRepository, IncidentRepository, PushRepository, ZoneRepository
+from .repositories.memory import MemoryEvidenceRepository, MemoryIncidentRepository, MemoryPushRepository, MemoryZoneRepository
 from .services.evidence import EvidenceService
 from .services.incidents import IncidentService
 from .services.live import LiveHub
 from .services.previews import PreviewStore
+from .services.push import PushService, WebPushSender
 from .services.zones import ZoneService
 
 
@@ -83,3 +84,33 @@ def get_evidence_repository(settings: Annotated[Settings, Depends(get_settings)]
 
 def get_evidence_service(repo: Annotated[EvidenceRepository, Depends(get_evidence_repository)]) -> EvidenceService:
     return EvidenceService(repo)
+
+
+@lru_cache
+def _push_repository_for(backend: str, project_id: str) -> PushRepository:
+    if backend == "memory":
+        return MemoryPushRepository()
+    from .repositories.firestore import FirestorePushRepository, make_client
+
+    return FirestorePushRepository(make_client(project_id))
+
+
+def get_push_repository(settings: Annotated[Settings, Depends(get_settings)]) -> PushRepository:
+    return _push_repository_for(settings.storage_backend, settings.firebase_project_id)
+
+
+@lru_cache
+def push_sender_for(private_key: str, subject: str) -> WebPushSender:
+    return WebPushSender(private_key, subject)
+
+
+def get_push_sender(settings: Annotated[Settings, Depends(get_settings)]) -> WebPushSender | None:
+    key = settings.vapid_private_key.get_secret_value().strip()
+    return push_sender_for(key, settings.vapid_subject) if key else None
+
+
+def get_push_service(
+    repo: Annotated[PushRepository, Depends(get_push_repository)],
+    sender: Annotated[WebPushSender | None, Depends(get_push_sender)],
+) -> PushService:
+    return PushService(repo, sender, sender.public_key if sender else None)
