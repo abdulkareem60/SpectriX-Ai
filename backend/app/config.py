@@ -44,6 +44,17 @@ class Settings(BaseSettings):
     # Who push services can contact about this sender: an https address or mailto:. No personal address is needed.
     vapid_subject: str = "https://spectrixai.vercel.app"
 
+    # Private live monitoring: the internal GPU runner on Modal (live/app.py). The API is the only caller: it checks
+    # the browser that owns a session, then asks the runner to start or stop the GPU or to make a LiveKit pass.
+    # Empty: live monitoring is off on this server.
+    live_runner_url: str = ""
+    live_runner_key: SecretStr = SecretStr("")
+
+    # New browser keys accepted per day (the shared login is open to everyone who has its password).
+    browser_registrations_per_day: int = Field(default=50, ge=1)
+    # A session's ingest token keeps working this long after the session stops, for snapshots still uploading.
+    session_end_grace_seconds: int = Field(default=60, ge=0, le=600)
+
     # Local development only. Google/Firebase SDKs read these from the process environment.
     firestore_emulator_host: str = ""
     firebase_auth_emulator_host: str = ""

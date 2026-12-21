@@ -53,6 +53,8 @@ The API and the website need each other's addresses, so go in this order. Each s
    | `STORAGE_BACKEND` | `firestore` |
    | `WORKER_API_KEYS` | one generated key per teammate who runs a worker, comma-separated |
    | `CAMERA_LIVE_URLS` | optional, for live video: `cam-staging=http://127.0.0.1:8889/cam-staging/whep` (see [`live-video.md`](live-video.md)) |
+   | `LIVE_RUNNER_URL` | for live monitoring: the Modal `web` address (see [`live/README.md`](../live/README.md)) |
+   | `LIVE_RUNNER_KEY` | for live monitoring: a generated secret (secret), the same value as in the Modal secret `spectrix-live-api` |
    | `CORS_ORIGINS` | the website address, `https://<project>.vercel.app`, no trailing slash (use `http://localhost:3000` until it exists) |
    | `VAPID_PRIVATE_KEY` | optional, for phone and laptop notifications (secret): see section 6 |
    | `GCP_SERVICE_ACCOUNT_JSON` | the whole service-account JSON (secret). The container writes it to a private temp file at start and removes it from the environment |
@@ -91,7 +93,7 @@ Remove-Item Env:GOOGLE_APPLICATION_CREDENTIALS
 ```
 It asks for the password and never prints it. Use a random password of at least 20 characters from a password manager, share it with the team through that manager, and never put it in the repository, README or chat. Do not reuse `local-dev-only-password`: that one is public. The role is `supervisor`, so everyone can save zones on the website's **Zones** page. Delete the key file when you are done.
 
-**Save the starter zone, before any worker starts.** A worker that starts in API mode with no zones saved raises no alerts:
+**Starter zone for the laptop worker (no longer used in the app).** Zones now belong to a browser profile and are drawn on the website's **Zones** page; this script needs a browser key and is refused. Kept for reference:
 ```powershell
 .venv\Scripts\python scripts\put_staging_zone.py --api-url https://<name>.onrender.com --web-api-key <apiKey> --email <login-email> --referer https://<project>.vercel.app/
 ```
@@ -121,9 +123,9 @@ Each new incident sends one notification to every subscribed device. Signing out
 ## Each testing session
 
 1. Wake the API: `curl.exe https://<name>.onrender.com/health` until it answers `{"status":"ok"...}` (a minute or so after a quiet period).
-2. Start the worker (above).
-3. Open the website address, sign in with the shared login. The **cam-staging** tile goes from Waiting to Updating, with the red zone and a box around each person.
-4. Walk into the right half and stay about 5 seconds. The incident appears on **Incidents** for everyone.
+2. Open the website address and sign in with the shared login. The first time in a browser profile, save the recovery code it shows.
+3. On **Zones**, draw a zone on `cam-staging` (zones belong to this browser). On the dashboard, share this device's camera as `cam-staging` and select **Start monitoring**.
+4. Walk into the zone and stay about 5 seconds. The incident appears on **Incidents** in this browser profile only.
 
 If the website shows an API error right after a quiet period, wait a minute: the API is waking up and the page recovers on its next refresh.
 
@@ -132,6 +134,19 @@ If the website shows an API error right after a quiet period, wait a minute: the
 - **Cold start:** after about 15 idle minutes the API sleeps. The next visit shows "API unreachable" for up to about a minute, then recovers by itself.
 - **API restarts** (a deploy, or Render recycling the service): the camera preview is kept in the API's memory, so it is empty until the worker's next upload, about a second later. Incidents and zones are in Firestore and are not lost. An incident sent during the restart is retried by the worker with the same ID, so it is stored once.
 - **Daily Firestore limit:** if the API starts failing with server errors around the same time every day, check Usage in the Firebase console.
+
+## Private monitoring per browser profile
+
+Everyone still signs in with the one shared login, but monitoring data belongs to the browser profile that started it:
+its live view, alerts, incidents, snapshots (also by direct link), previews, zones, reports and notifications. Another
+browser profile with the same login sees none of it. The first sign-in in a profile shows a recovery code once; it is
+needed only if that profile's site data is cleared or lost, in a private window, on another computer, or after
+"Sign out and forget this browser" (Settings). Signing out and back in in the same profile keeps everything.
+The stored snapshots stay readable in the Firebase console (Firestore `evidence`) for the project owner.
+
+What this changes for the laptop worker: data it sends with a `WORKER_API_KEYS` key has no owner and is shown in no
+browser (it stays in Firestore), and `put_staging_zone.py` can no longer save zones (zones now belong to a browser:
+draw them on the website's **Zones** page). For testing in the app, use live monitoring from the dashboard.
 
 ## Risks accepted for staging
 

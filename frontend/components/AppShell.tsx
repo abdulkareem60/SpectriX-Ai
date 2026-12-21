@@ -4,6 +4,7 @@ import { useState } from "react";
 import BottomNav from "./BottomNav";
 import { ConsoleDataProvider } from "./console/ConsoleData";
 import HelpDialog from "./console/HelpDialog";
+import RecoveryCodeDialog from "./console/RecoveryCodeDialog";
 import Sidebar from "./Sidebar";
 import { useIsDark } from "./ThemeToggle";
 import TopHeader from "./TopHeader";
@@ -32,6 +33,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <BottomNav onHelp={openHelp} />
       </div>
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <RecoveryCodeDialog />
     </ConsoleDataProvider>
   );
 }

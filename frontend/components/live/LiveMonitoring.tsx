@@ -80,6 +80,7 @@ const toneFor: Record<string, string> = {
   reconnecting: "text-ui-warn",
   failed: "text-ui-danger-text",
   limit: "text-ui-warn",
+  busy: "text-ui-warn",
   off: "text-ui-muted",
 };
 const button =
@@ -210,7 +211,7 @@ export default function LiveMonitoring() {
 
   if (!signedIn) return null;
   const st = session?.state ?? "off";
-  const on = !["off", "failed", "limit"].includes(st);
+  const on = !["off", "failed", "limit", "busy"].includes(st);
 
   return (
     <section className="mb-7 rounded-[10px] border border-ui-line bg-ui-panel p-4 sm:p-5" aria-label="Live monitoring with phone and laptop cameras">

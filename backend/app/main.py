@@ -24,7 +24,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list(),
         allow_methods=["GET", "POST", "PUT"],  # the live stream (GET /v1/stream) is a plain GET
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-Browser-Proof"],
         # Let the dashboard read the camera preview's freshness headers.
         expose_headers=["X-Preview-Age-Seconds", "X-Captured-At", "X-Camera-Id"],
     )

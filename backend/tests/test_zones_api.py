@@ -5,7 +5,15 @@ import json
 
 import pytest
 
-from .conftest import ADMIN, CONTRACTS, OPERATOR, SUPERVISOR, WORKER, load_example
+from .conftest import (
+    ADMIN,
+    CONTRACTS,
+    LEGACY_WORKER,
+    OPERATOR,
+    SUPERVISOR,
+    WORKER,
+    load_example,
+)
 
 URL = "/v1/cameras/cam-demo-plaza/zones/zone-south-lawn"
 CASES = json.loads((CONTRACTS / "examples" / "zone.v1.invalid-cases.json").read_text(encoding="utf-8"))["cases"]
@@ -38,8 +46,9 @@ def test_update_saves_next_version_and_keeps_the_old_one(client, zone_repo) -> N
     r = put(client, moved)
     assert r.status_code == 200 and r.json()["version"] == 2
     assert client.get(URL, headers=OPERATOR).json() == moved
-    assert zone_repo.get_version("cam-demo-plaza", "zone-south-lawn", 1).model_dump(mode="json") == zone()
-    assert zone_repo.get_version("cam-demo-plaza", "zone-south-lawn", 2).model_dump(mode="json") == moved
+    owner = client.owner["a"]
+    assert zone_repo.get_version(owner, "cam-demo-plaza", "zone-south-lawn", 1).model_dump(mode="json") == zone()
+    assert zone_repo.get_version(owner, "cam-demo-plaza", "zone-south-lawn", 2).model_dump(mode="json") == moved
 
 
 def test_admin_can_save_too(client) -> None:
@@ -203,4 +212,4 @@ def test_worker_endpoint_disabled_without_configured_keys(client, settings) -> N
     from pydantic import SecretStr
 
     settings.worker_api_keys = SecretStr("")
-    assert client.get(WORKER_URL, headers=WORKER).status_code == 503
+    assert client.get(WORKER_URL, headers=LEGACY_WORKER).status_code == 503

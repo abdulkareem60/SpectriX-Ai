@@ -23,10 +23,11 @@ QUEUE_SIZE = 256
 
 
 class Subscription:
-    def __init__(self, sub_id: int, loop: asyncio.AbstractEventLoop, cameras: frozenset[str]) -> None:
+    def __init__(self, sub_id: int, loop: asyncio.AbstractEventLoop, cameras: frozenset[str], owner_id: str) -> None:
         self.id = sub_id
         self.loop = loop
-        self.cameras = cameras  # cameras whose detections this client wants (incidents go to everyone)
+        self.owner_id = owner_id  # the browser owner: it receives only that owner's incidents and detections
+        self.cameras = cameras  # that owner's cameras whose detections this client wants
         self.queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue(QUEUE_SIZE)
         self.dropped = 0
 
@@ -43,14 +44,14 @@ class LiveHub:
         with self._lock:
             return len(self._subs)
 
-    def subscribe(self, cameras: frozenset[str]) -> Subscription:
+    def subscribe(self, cameras: frozenset[str], owner_id: str) -> Subscription:
         """Call from the event loop that will read the queue."""
         loop = asyncio.get_running_loop()
         with self._lock:
             if len(self._subs) >= self._max:
                 raise ApiError(429, "too_many_streams", f"At most {self._max} live streams can be open at once.")
             self._next_id += 1
-            sub = Subscription(self._next_id, loop, cameras)
+            sub = Subscription(self._next_id, loop, cameras, owner_id)
             self._subs[sub.id] = sub
         return sub
 
@@ -58,13 +59,16 @@ class LiveHub:
         with self._lock:
             self._subs.pop(sub.id, None)
 
-    def publish(self, kind: str, data: dict[str, Any], camera_id: str | None = None) -> int:
-        """Send one message to every interested subscriber; returns how many were offered it. Safe from any thread."""
+    def publish(self, kind: str, data: dict[str, Any], camera_id: str | None = None, owner_id: str | None = None) -> int:
+        """Send one message to `owner_id`'s interested subscribers; returns how many were offered it. A message without
+        an owner (the laptop worker) goes to no one. Safe from any thread."""
+        if owner_id is None:
+            return 0
         body = json.dumps({**data, "server_time": datetime.now(UTC).isoformat(timespec="milliseconds")},
                           separators=(",", ":"), default=str)
         with self._lock:
-            targets = [s for s in self._subs.values()
-                       if kind != "detections" or (camera_id is not None and camera_id in s.cameras)]
+            targets = [s for s in self._subs.values() if s.owner_id == owner_id
+                       and (kind != "detections" or (camera_id is not None and camera_id in s.cameras))]
         for sub in targets:
             try:
                 sub.loop.call_soon_threadsafe(_offer, sub, (kind, body))

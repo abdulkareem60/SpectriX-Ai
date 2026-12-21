@@ -1,13 +1,15 @@
 """SpectriX Ai live monitoring on Modal, for the staging dashboard: camera passes, Start/Stop, and one GPU worker.
 
-Signed-in dashboard users (Firebase ID token with an operator role, the same check as the API) get LiveKit passes and
-can start or stop monitoring. The GPU worker reads each camera's zones from the staging API and sends genuine
-zone-entry alerts, their snapshots and a preview frame to it with the worker key, so alerts land in the normal
-incident history.
+Monitoring is private to the browser profile that starts it. Browsers never call this service's controls: they ask
+the SpectriX API (/v1/live/*), which checks the sign-in and the browser key and then calls /internal/* here with the
+runner key. Each browser gets its own LiveKit room, and the session's GPU worker sends its alerts, snapshots and
+preview frames to the API with that session's own ingest token, so they are stored as that browser's.
+Browsers call only /api/time here (the clock for the video overlay).
 
 Deploy (from the repository root):   sh live/run.sh deploy live/app.py
 Needs two Modal secrets: `custom-secret` (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) and `spectrix-live-api`
-(NIGAHSENSE_API_URL, NIGAHSENSE_WORKER_KEY). The YOLO weights come from SPECTRIX_YOLO_WEIGHTS (a local .pt file).
+(NIGAHSENSE_API_URL, LIVE_RUNNER_KEY: the same value as the API's LIVE_RUNNER_KEY). The YOLO weights come from
+SPECTRIX_YOLO_WEIGHTS (a local .pt file).
 """
 import os, time
 from pathlib import Path
@@ -16,9 +18,7 @@ import modal
 HERE = Path(__file__).parent
 WORKER = HERE.parent / "worker"
 WEIGHTS = Path(os.environ.get("SPECTRIX_YOLO_WEIGHTS", WORKER / "models" / "yolo26s.pt"))
-APP_NAME, ROOM, REGIONS = "spectrix-live", "spectrix-staging", ["ap", "me"]
-FIREBASE_PROJECT = "spectrix-ai-staging"
-OPERATOR_ROLES = frozenset({"operator", "supervisor", "admin"})
+APP_NAME, REGIONS = "spectrix-live", ["ap", "me"]
 # Dashboard cameras a device may publish as. Must match NEXT_PUBLIC_LIVE_CAMERAS on the website.
 CAMERAS = frozenset({"cam-staging", "cam-2", "cam-3", "cam-4"})
 ORIGINS = ["https://spectrixai-staging.vercel.app", "https://spectrix-staging.vercel.app",
@@ -34,7 +34,7 @@ gpu_image = (
     .pip_install("livekit==1.3.0", "livekit-api==2.0.1", "httpx==0.28.1", "pydantic==2.14.3", "pydantic-settings==2.16.2")
     .env({"YOLO_OFFLINE": "true", "YOLO_CONFIG_DIR": "/tmp", "PYTHONPATH": "/live"})
 )
-web_image = (modal.Image.debian_slim(python_version="3.14").pip_install("fastapi==0.162.2", "livekit-api==2.0.1", "google-auth==2.63.7", "requests==2.34.2")
+web_image = (modal.Image.debian_slim(python_version="3.14").pip_install("fastapi==0.162.2", "livekit-api==2.0.1")
              .env({"PYTHONPATH": "/live"}))
 if modal.is_local():
     gpu_image = (gpu_image.add_local_file(WEIGHTS, "/models/model.pt").add_local_dir(WORKER / "nigah_worker", "/live/nigah_worker", ignore=["__pycache__"])
@@ -54,11 +54,13 @@ def monitor(s: dict) -> dict:
     if (store.get("session") or {}).get("id") != s["id"] or time.time() > s["until"]: return {"skipped": True}  # cancelled while starting
     det = SharedDetector("/models/model.pt")
 
+    api_url = os.environ["NIGAHSENSE_API_URL"].rstrip("/")
+
     async def go():
-        api = ApiLink(os.environ["NIGAHSENSE_API_URL"], os.environ["NIGAHSENSE_WORKER_KEY"].strip())
+        api = ApiLink(api_url, s["token"])  # this session's ingest token: its data is stored as the starting browser's
         w = RoomWorker(det, "/live/trackers/bytetrack-nigah.yaml", RULE, lambda _c: [], 30.0, allowed=CAMERAS, api=api)
         try:
-            await w.connect(os.environ["LIVEKIT_URL"], session.make_token("monitor", ROOM, False, True))
+            await w.connect(os.environ["LIVEKIT_URL"], session.make_token("monitor", s["room"], False, True))
             reason = await session.serve(store, s, w)
             store[f"run-{s['id']}"] = {"session": s, "reason": reason, "ended": time.time(), "alerts": len(w.alerts),
                                         "cameras": {c.id: {"analysed": c.analysed, "failures": c.failures, "error": c.error} for c in w.cameras.values()},
@@ -69,11 +71,16 @@ def monitor(s: dict) -> dict:
     try: return asyncio.run(go())
     except Exception as e:  # noqa: BLE001 - tell the dashboard why, then release the GPU
         print("session failed:", type(e).__name__, e, flush=True)
-        store["last"] = {"last": "failed, the worker could not connect to the video service" if "onnect" in type(e).__name__ else f"failed ({type(e).__name__})", "ended": time.time()}
+        store[f"last-{s['owner']}"] = {"last": "failed, the worker could not connect to the video service" if "onnect" in type(e).__name__ else f"failed ({type(e).__name__})", "ended": time.time()}
         return {"failed": type(e).__name__}
     finally:
         det.close(); cur = store.get("session")
         if cur and cur["id"] == s["id"]: store.pop("session", None)
+        try:  # the ingest token stops working shortly after this
+            import httpx
+            httpx.post(f"{api_url}/v1/worker/session/end", headers={"X-Worker-Key": s["token"]}, timeout=10)
+        except Exception as e:  # noqa: BLE001 - it also expires on its own
+            print("could not report the session end:", type(e).__name__, flush=True)
 
 
 # No region limit for this small CPU service: in the Asia/Middle East regions it sometimes waited minutes for a CPU.
@@ -82,39 +89,35 @@ def monitor(s: dict) -> dict:
 @modal.asgi_app()
 def web():
     import asyncio
-    import google.auth.transport.requests
-    import requests
+    import hmac
+
     import session
     from fastapi import Depends, FastAPI, Header, HTTPException
     from fastapi.middleware.cors import CORSMiddleware
-    from google.oauth2 import id_token
     from livekit import api as lk
 
-    # Firebase ID tokens are checked against Google's public keys, as firebase-admin does. (firebase-admin itself
-    # looks for Google Cloud credentials first, which do not exist here, and waits about a minute for them.)
-    google_req = google.auth.transport.requests.Request(session=requests.Session())
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    api.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"], max_age=600)
+    # Browsers may read only the clock. Everything else is called by the SpectriX API, server to server.
+    api.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET"], allow_headers=[], max_age=600)
 
-    def operator(authorization: str = Header(default="")) -> dict:  # runs in a worker thread (blocking key fetch)
-        """The same check as the API: a valid Firebase ID token whose `role` claim is an operator role."""
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token:
-            raise HTTPException(401, "Sign in required.")
-        try:
-            claims = id_token.verify_firebase_token(token, google_req, audience=FIREBASE_PROJECT, clock_skew_in_seconds=10)
-            if claims.get("iss") != f"https://securetoken.google.com/{FIREBASE_PROJECT}" or not claims.get("sub"):
-                raise ValueError("wrong issuer")
-        except Exception:
-            raise HTTPException(401, "The sign-in token is invalid or expired.") from None
-        if claims.get("role") not in OPERATOR_ROLES:
-            raise HTTPException(403, "This account is not allowed to use live monitoring.")
-        return {"who": session.person(claims.get("email"), str(claims.get("uid") or claims.get("sub"))), "uid": claims.get("uid")}
+    def from_api(x_runner_key: str = Header(default="")) -> None:
+        """Only the SpectriX API holds the runner key; it has already checked the sign-in and the browser."""
+        expected = os.environ.get("LIVE_RUNNER_KEY", "").strip()
+        if not expected:
+            raise HTTPException(503, "The runner key is not set up.")
+        if not hmac.compare_digest(x_runner_key.encode(), expected.encode()):
+            raise HTTPException(401, "Not allowed.")
 
-    async def in_room() -> list[str]:
+    def room_name(raw) -> str:
+        room = str(raw or "")
+        if not (room.startswith("spx-") and len(room) == 28 and all(c in "0123456789abcdef" for c in room[4:])):
+            raise HTTPException(400, "Unknown room.")
+        return room
+
+    async def in_room(room: str) -> list[str]:
         lkapi = lk.LiveKitAPI()
         try:
-            r = await lkapi.room.list_participants(lk.ListParticipantsRequest(room=ROOM))
+            r = await lkapi.room.list_participants(lk.ListParticipantsRequest(room=room))
             return [p.identity for p in r.participants]
         except Exception:  # noqa: BLE001 - an empty room may not exist yet
             return []
@@ -124,28 +127,35 @@ def web():
     @api.get("/api/time")
     async def now(): return {"now": time.time() * 1000}
 
-    @api.get("/api/state")
-    def state(_u: dict = Depends(operator)): return session.current(store)
+    @api.post("/internal/state", dependencies=[Depends(from_api)])
+    def state(b: dict): return session.current(store, str(b.get("owner") or "") or None)
 
-    @api.post("/api/join")
-    async def join(b: dict, u: dict = Depends(operator)):
-        """A pass to watch, or (with `camera`) to send one device's camera as that dashboard camera."""
-        dev = session.device_id(b.get("device"))
-        cam = str(b.get("camera") or "")
+    @api.post("/internal/join", dependencies=[Depends(from_api)])
+    async def join(b: dict):
+        """A pass for the browser's own room: to watch, or (with `camera`) to send one device's camera as that camera."""
+        room, dev, cam = room_name(b.get("room")), session.device_id(b.get("device")), str(b.get("camera") or "")
         if not cam:
-            return {"url": os.environ["LIVEKIT_URL"], "token": session.make_token(session.viewer_identity(u["who"], dev), ROOM, False), "identity": session.viewer_identity(u["who"], dev)}
+            ident = session.viewer_identity("b", dev)
+            return {"url": os.environ["LIVEKIT_URL"], "token": session.make_token(ident, room, False), "identity": ident}
         if cam not in CAMERAS:
             raise HTTPException(400, "Unknown camera.")
-        ident = session.camera_identity(cam, u["who"], dev)
-        other = [p for p in await in_room() if session.camera_of(p, CAMERAS) == cam and p != ident]
-        if other:
+        ident = session.camera_identity(cam, "b", dev)
+        if [p for p in await in_room(room) if session.camera_of(p, CAMERAS) == cam and p != ident]:
             raise HTTPException(409, "Another device is already sending this camera. Choose another camera or stop that device first.")
-        return {"url": os.environ["LIVEKIT_URL"], "token": session.make_token(ident, ROOM, True), "identity": ident}
+        return {"url": os.environ["LIVEKIT_URL"], "token": session.make_token(ident, room, True), "identity": ident}
 
-    @api.post("/api/start")
-    async def start(u: dict = Depends(operator)): return await asyncio.to_thread(session.start, store, u["who"], monitor.spawn)
+    @api.post("/internal/start", dependencies=[Depends(from_api)])
+    async def start(b: dict):
+        req = {"id": str(b.get("id") or ""), "owner": str(b.get("owner") or ""), "room": room_name(b.get("room")), "token": str(b.get("token") or "")}
+        if not (req["id"] and req["owner"] and req["token"].startswith("ses_")):
+            raise HTTPException(400, "A session needs an id, an owner and a token.")
+        return await asyncio.to_thread(session.start, store, req, monitor.spawn)
 
-    @api.post("/api/stop")
-    async def stop(u: dict = Depends(operator)): return await asyncio.to_thread(session.stop, store, u["who"])
+    @api.post("/internal/stop", dependencies=[Depends(from_api)])
+    async def stop(b: dict):
+        owner = str(b.get("owner") or "")
+        if not owner:
+            raise HTTPException(400, "Missing owner.")
+        return await asyncio.to_thread(session.stop, store, owner)
 
     return api

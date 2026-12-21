@@ -5,14 +5,29 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from .browsers import BrowserRegistry, ReplayGuard
 from .config import Settings, get_settings
-from .repositories.base import EvidenceRepository, IncidentRepository, PushRepository, ZoneRepository
-from .repositories.memory import MemoryEvidenceRepository, MemoryIncidentRepository, MemoryPushRepository, MemoryZoneRepository
+from .repositories.base import (
+    EvidenceRepository,
+    IncidentRepository,
+    PushRepository,
+    ZoneRepository,
+)
+from .repositories.memory import (
+    MemoryBrowserRepository,
+    MemoryEvidenceRepository,
+    MemoryIncidentRepository,
+    MemoryPushRepository,
+    MemorySessionRepository,
+    MemoryZoneRepository,
+)
 from .services.evidence import EvidenceService
 from .services.incidents import IncidentService
 from .services.live import LiveHub
 from .services.previews import PreviewStore
 from .services.push import PushService, WebPushSender
+from .services.runner import HttpLiveRunner, LiveRunner
+from .services.sessions import SessionRegistry
 from .services.zones import ZoneService
 
 
@@ -114,3 +129,43 @@ def get_push_service(
     sender: Annotated[WebPushSender | None, Depends(get_push_sender)],
 ) -> PushService:
     return PushService(repo, sender, sender.public_key if sender else None)
+
+
+# ---------------------------------------------------------------- browser keys, sessions, live runner
+@lru_cache
+def _browser_registry_for(backend: str, project_id: str, per_day: int) -> BrowserRegistry:
+    if backend == "memory":
+        return BrowserRegistry(MemoryBrowserRepository(), per_day=per_day)
+    from .repositories.firestore import FirestoreBrowserRepository, make_client
+
+    return BrowserRegistry(FirestoreBrowserRepository(make_client(project_id)), per_day=per_day)
+
+
+def get_browser_registry(settings: Annotated[Settings, Depends(get_settings)]) -> BrowserRegistry:
+    """One per process: it caches browser records (Firestore reads cost quota). Tests override this."""
+    return _browser_registry_for(settings.storage_backend, settings.firebase_project_id, settings.browser_registrations_per_day)
+
+
+_replay_guard = ReplayGuard()
+
+
+def get_replay_guard() -> ReplayGuard:
+    return _replay_guard
+
+
+@lru_cache
+def _session_registry_for(backend: str, project_id: str, grace: int) -> SessionRegistry:
+    if backend == "memory":
+        return SessionRegistry(MemorySessionRepository(), grace)
+    from .repositories.firestore import FirestoreSessionRepository, make_client
+
+    return SessionRegistry(FirestoreSessionRepository(make_client(project_id)), grace)
+
+
+def get_session_registry(settings: Annotated[Settings, Depends(get_settings)]) -> SessionRegistry:
+    return _session_registry_for(settings.storage_backend, settings.firebase_project_id, settings.session_end_grace_seconds)
+
+
+def get_live_runner(settings: Annotated[Settings, Depends(get_settings)]) -> LiveRunner | None:
+    key = settings.live_runner_key.get_secret_value().strip()
+    return HttpLiveRunner(settings.live_runner_url, key) if settings.live_runner_url.strip() and key else None

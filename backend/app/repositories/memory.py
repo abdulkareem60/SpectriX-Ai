@@ -1,9 +1,11 @@
 """In-process storage for tests and quick experiments. Data is lost when the process stops."""
 
 import threading
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+from ..browsers import BrowserRecord
 from ..schemas.incidents import Incident, IncidentFilters
 from ..schemas.push import StoredSubscription
 from ..schemas.zones import ZoneV1
@@ -11,6 +13,7 @@ from .base import (
     ApplyEvent,
     IngestOutcome,
     InvalidCursor,
+    MonitoringSession,
     Mutate,
     SaveOutcome,
     StoredEvidence,
@@ -59,14 +62,79 @@ class MemoryPushRepository:
             self._items.pop(key, None)
 
 
-def _matches(i: Incident, f: IncidentFilters) -> bool:
+class MemoryBrowserRepository:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._browsers: dict[str, BrowserRecord] = {}
+        self._recovery: dict[str, str] = {}  # recovery hash -> owner_id
+
+    def get(self, browser_id: str) -> BrowserRecord | None:
+        with self._lock:
+            return self._browsers.get(browser_id)
+
+    def create(self, record: BrowserRecord, recovery_hash: str) -> None:
+        with self._lock:
+            self._browsers.setdefault(record.browser_id, record)
+            self._recovery[recovery_hash] = record.owner_id
+
+    def revoke(self, browser_id: str, at: datetime) -> None:
+        with self._lock:
+            b = self._browsers.get(browser_id)
+            if b is not None and b.revoked_at is None:
+                self._browsers[browser_id] = replace(b, revoked_at=at)
+
+    def owner_for_recovery(self, recovery_hash: str) -> str | None:
+        with self._lock:
+            return self._recovery.get(recovery_hash)
+
+    def move_owner(self, record: BrowserRecord, old_hash: str, new_hash: str, at: datetime) -> list[str]:
+        with self._lock:
+            if self._recovery.get(old_hash) != record.owner_id:
+                raise KeyError("recovery code already used")
+            revoked = [b.browser_id for b in self._browsers.values()
+                       if b.owner_id == record.owner_id and b.revoked_at is None and b.browser_id != record.browser_id]
+            for bid in revoked:
+                self._browsers[bid] = replace(self._browsers[bid], revoked_at=at)
+            self._browsers[record.browser_id] = record
+            del self._recovery[old_hash]
+            self._recovery[new_hash] = record.owner_id
+            return revoked
+
+
+class MemorySessionRepository:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[str, MonitoringSession] = {}
+
+    def create(self, session: MonitoringSession) -> None:
+        with self._lock:
+            self._items[session.session_id] = session
+
+    def get(self, session_id: str) -> MonitoringSession | None:
+        with self._lock:
+            return self._items.get(session_id)
+
+    def end(self, session_id: str, at: datetime) -> None:
+        with self._lock:
+            s = self._items.get(session_id)
+            if s is not None and s.ended_at is None:
+                self._items[session_id] = replace(s, ended_at=at)
+
+
+def _matches(i: Incident, owner_id: str, f: IncidentFilters) -> bool:
     return (
-        (f.status is None or i.status == f.status)
+        i.owner_id is not None
+        and i.owner_id == owner_id
+        and (f.status is None or i.status == f.status)
         and (f.camera_id is None or i.camera_id == f.camera_id)
         and (f.event_type is None or i.event_type == f.event_type)
         and (f.occurred_from is None or i.occurred_at >= f.occurred_from)
         and (f.occurred_to is None or i.occurred_at <= f.occurred_to)
     )
+
+
+def _owned(i: Incident | None, owner_id: str) -> Incident | None:
+    return i if i is not None and i.owner_id is not None and i.owner_id == owner_id else None
 
 
 class MemoryIncidentRepository:
@@ -86,13 +154,18 @@ class MemoryIncidentRepository:
             seen[event_id] = dict(event_record)
             return updated, ("created" if existing is None else "merged")
 
-    def get(self, incident_id: str) -> Incident | None:
+    def get(self, incident_id: str, owner_id: str) -> Incident | None:
+        with self._lock:
+            return _owned(self._incidents.get(incident_id), owner_id)
+
+    def get_any(self, incident_id: str) -> Incident | None:
+        """Test helper: an incident whatever its owner."""
         with self._lock:
             return self._incidents.get(incident_id)
 
-    def list(self, filters: IncidentFilters, limit: int, cursor: str | None) -> tuple[list[Incident], str | None]:
+    def list(self, owner_id: str, filters: IncidentFilters, limit: int, cursor: str | None) -> tuple[list[Incident], str | None]:
         with self._lock:
-            rows = sorted((i for i in self._incidents.values() if _matches(i, filters)), key=lambda i: (i.occurred_at, i.id), reverse=True)
+            rows = sorted((i for i in self._incidents.values() if _matches(i, owner_id, filters)), key=lambda i: (i.occurred_at, i.id), reverse=True)
         start = 0
         if cursor is not None:
             ids = [i.id for i in rows]
@@ -103,9 +176,9 @@ class MemoryIncidentRepository:
         has_more = len(rows) > start + limit
         return page, (page[-1].id if has_more and page else None)
 
-    def update(self, incident_id: str, mutate: Mutate) -> Incident | None:
+    def update(self, incident_id: str, owner_id: str, mutate: Mutate) -> Incident | None:
         with self._lock:
-            current = self._incidents.get(incident_id)
+            current = _owned(self._incidents.get(incident_id), owner_id)
             if current is None:
                 return None
             updated = mutate(current)
@@ -121,11 +194,11 @@ class MemoryZoneRepository:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._current: dict[tuple[str, str], dict[str, Any]] = {}
-        self._versions: dict[tuple[str, str, int], dict[str, Any]] = {}
+        self._current: dict[tuple[str | None, str, str], dict[str, Any]] = {}
+        self._versions: dict[tuple[str | None, str, str, int], dict[str, Any]] = {}
 
-    def save(self, zone: ZoneV1, saved_by: str, saved_at: datetime) -> SaveOutcome:
-        key = (zone.camera_id, zone.zone_id)
+    def save(self, owner_id: str | None, zone: ZoneV1, saved_by: str, saved_at: datetime) -> SaveOutcome:
+        key = (owner_id, zone.camera_id, zone.zone_id)
         with self._lock:
             current = self._current.get(key)
             stored = current["version"] if current else 0
@@ -136,18 +209,18 @@ class MemoryZoneRepository:
             self._versions[(*key, zone.version)] = dict(doc)
             return "created" if stored == 0 else "updated"
 
-    def get(self, camera_id: str, zone_id: str) -> ZoneV1 | None:
+    def get(self, owner_id: str | None, camera_id: str, zone_id: str) -> ZoneV1 | None:
         with self._lock:
-            doc = self._current.get((camera_id, zone_id))
+            doc = self._current.get((owner_id, camera_id, zone_id))
         return zone_from_document(doc) if doc else None
 
-    def get_version(self, camera_id: str, zone_id: str, version: int) -> ZoneV1 | None:
+    def get_version(self, owner_id: str | None, camera_id: str, zone_id: str, version: int) -> ZoneV1 | None:
         with self._lock:
-            doc = self._versions.get((camera_id, zone_id, version))
+            doc = self._versions.get((owner_id, camera_id, zone_id, version))
         return zone_from_document(doc) if doc else None
 
-    def list_current(self, camera_id: str) -> list[ZoneV1]:
+    def list_current(self, owner_id: str | None, camera_id: str) -> list[ZoneV1]:
         with self._lock:
-            docs = [d for (cam, _), d in sorted(self._current.items()) if cam == camera_id]
+            docs = [d for (own, cam, _), d in sorted(self._current.items(), key=lambda kv: (kv[0][1], kv[0][2]))
+                    if own == owner_id and cam == camera_id]
         return [zone_from_document(d) for d in docs]
-

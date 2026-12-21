@@ -101,6 +101,9 @@ Set in `backend/.env` (see [`backend/.env.example`](backend/.env.example)). Neve
 | `FIREBASE_PROJECT_ID` | Yes | `demo-nigahsense` locally; the real project ID in production |
 | `STORAGE_BACKEND` | No (`firestore`) | `firestore`, or `memory` for throwaway experiments |
 | `WORKER_API_KEYS` | Yes, for ingestion | Comma-separated worker secrets. If empty, `POST /v1/events` returns 503 |
+| `LIVE_RUNNER_URL` | For live monitoring | The Modal `web` address (`live/app.py`). Empty: `/v1/live/*` answers 503 |
+| `LIVE_RUNNER_KEY` | For live monitoring | Secret shared with the Modal runner (`spectrix-live-api` secret). Only the API may control the GPU |
+| `BROWSER_REGISTRATIONS_PER_DAY` | No (`50`) | New browser profiles the API accepts per day |
 | `OPERATOR_ROLES` | No | Custom-claim roles allowed on operator endpoints (default `operator,supervisor,admin`) |
 | `ZONE_EDITOR_ROLES` | No | Roles allowed to create or change zones (default `supervisor,admin`); each must also be in `OPERATOR_ROLES` |
 | `CORS_ORIGINS` | No | Allowed frontend origins (default `http://localhost:3000`) |
@@ -117,21 +120,30 @@ All errors use `{"error": {"code", "message", "details?"}}`. Timestamps are UTC;
 |---|---|---|
 | `GET /health` | Anyone | Liveness plus a storage check (`503` if Firestore is unreachable) |
 | `POST /v1/events` | Vision worker (`X-Worker-Key`) | Ingest one vision event v1. `201 created`, or `200` with `duplicate` / `merged` |
-| `GET /v1/incidents` | Operator | List newest first. Filters: `status`, `camera_id`, `event_type`, `occurred_from`, `occurred_to`; paging with `limit` (1–100) and `cursor` → `next_cursor` |
-| `GET /v1/incidents/{id}` | Operator | One incident |
-| `POST /v1/incidents/{id}/acknowledge` | Operator | Body `{"note"?: string ≤ 500}`. Repeating it keeps the first acknowledgement |
-| `PUT /v1/cameras/{camera_id}/zones/{zone_id}` | Zone editor (supervisor, admin) | Body: a zone v1. Version 1 creates (`201`), the next version updates (`200`), any other version gives `409 version_conflict`. Every version is kept |
-| `GET /v1/cameras/{camera_id}/zones` | Operator | `{"camera_id", "zones": [...]}`: every current zone on the camera, enabled or not (zone editor); empty list if none |
-| `GET /v1/cameras/{camera_id}/zones/{zone_id}` | Operator | The current zone, or `404 zone_not_found` |
+| `POST /v1/browsers` | Operator, proof signed by the new key (`jwk` header) | Body `{"public_key", "label"?}`. Sets up this browser profile. The first answer has its `recovery_code`, shown once |
+| `GET /v1/browsers/me` | Browser | This browser's ID |
+| `POST /v1/browsers/forget` | Browser | Stops this browser's key. Its data stays stored; only the recovery code shows it again. `204` |
+| `POST /v1/browsers/recover` | Operator, proof signed by the new key | Body `{"public_key", "recovery_code"}`. Moves that data to this new key, stops the old keys, returns a new code |
+| `POST /v1/live/state`, `/v1/live/start`, `/v1/live/stop` | Browser | This browser's monitoring session on the GPU. Another browser's session shows only as `busy` |
+| `POST /v1/live/join` | Browser | Body `{"camera"?, "device"}`. A LiveKit pass for this browser's own room |
+| `POST /v1/worker/session/end` | GPU worker (session ingest token) | The session ended; its token stops working a minute later. `204` |
+| `GET /v1/incidents` | Browser | List newest first. Filters: `status`, `camera_id`, `event_type`, `occurred_from`, `occurred_to`; paging with `limit` (1–100) and `cursor` → `next_cursor` |
+| `GET /v1/incidents/{id}` | Browser | One incident |
+| `POST /v1/incidents/{id}/acknowledge` | Browser | Body `{"note"?: string ≤ 500}`. Repeating it keeps the first acknowledgement |
+| `PUT /v1/cameras/{camera_id}/zones/{zone_id}` | Zone editor (supervisor, admin) and Browser | Body: a zone v1. Version 1 creates (`201`), the next version updates (`200`), any other version gives `409 version_conflict`. Every version is kept |
+| `GET /v1/cameras/{camera_id}/zones` | Browser | `{"camera_id", "zones": [...]}`: every current zone on the camera, enabled or not (zone editor); empty list if none |
+| `GET /v1/cameras/{camera_id}/zones/{zone_id}` | Browser | The current zone, or `404 zone_not_found` |
 | `GET /v1/worker/cameras/{camera_id}/zones` | Vision worker (`X-Worker-Key`) | Every current zone on the camera (the worker uses the enabled ones); empty list if none |
 | `PUT /v1/worker/cameras/{camera_id}/preview` | Vision worker (`X-Worker-Key`) | Raw `image/jpeg` body (≤ 512 KB) with optional `X-Captured-At`. Replaces the camera's latest preview frame, kept in memory only. `204` |
-| `GET /v1/cameras/{camera_id}/preview` | Operator | The latest preview JPEG, with `X-Preview-Age-Seconds` (by the API's clock) and `X-Captured-At`. `404 preview_not_available` before the first frame |
+| `GET /v1/cameras/{camera_id}/preview` | Browser | The latest preview JPEG, with `X-Preview-Age-Seconds` (by the API's clock) and `X-Captured-At`. `404 preview_not_available` before the first frame |
 | `GET /v1/push/config` | Operator | `{"public_key"}` for subscribing to notifications; `null` when they are not set up |
-| `PUT /v1/push/subscription` | Operator | Send new incidents to this browser (a `PushSubscription`). Repeat it to renew; it ends after 30 days without renewal. `204` |
+| `PUT /v1/push/subscription` | Browser | Send new incidents to this browser (a `PushSubscription`). Repeat it to renew; it ends after 30 days without renewal. `204` |
 | `POST /v1/push/subscription/remove` | Operator | Body `{"endpoint"}`. Stops them. `204` |
-| `POST /v1/push/test` | Operator | Body `{"endpoint"}`. A test notification to the caller's own device; no incident is created. `204` |
+| `POST /v1/push/test` | Browser | Body `{"endpoint"}`. A test notification to the caller's own device; no incident is created. `204` |
 
 **Operator** means a Firebase ID token (`Authorization: Bearer <token>`) whose custom claim `role` is in `OPERATOR_ROLES`. Without a token the API returns 401; with the wrong role, 403.
+
+**Browser** means an operator whose request also carries `X-Browser-Proof`: a short ES256 signature, by this browser profile's registered key, of the method, path, time and a one-time ID (see [`docs/proposals/member-accounts.md`](docs/proposals/member-accounts.md)). Monitoring data (incidents, snapshots, previews, zones, live events, notifications) belongs to the browser profile whose monitoring session made it: another browser, even with the same login, gets `404` for it, exactly as for something that does not exist. Data with no owner (sent with a laptop worker key) is shown to no browser; it stays in Firestore for inspection. Evidence: `GET /v1/evidence/{camera_id}/{event_id}.jpg` (Browser).
 
 ### Using the contract
 

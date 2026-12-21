@@ -61,3 +61,4 @@ class StoredSubscription(BaseModel):
     auth: str
     uid: str
     saved_at: datetime
+    owner_id: str | None = None  # the browser owner it belongs to; None (older subscriptions) gets nothing

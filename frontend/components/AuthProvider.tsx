@@ -8,6 +8,7 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
+import { forgetThisBrowser, setUpBrowser } from "@/lib/browserKey";
 import { configProblems } from "@/lib/config";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { renewPush, turnOffPush } from "@/lib/push";
@@ -23,7 +24,9 @@ interface AuthContextValue {
   /** A fresh Firebase ID token for the API. Throws if nobody is signed in. */
   getToken: () => Promise<string>;
   signIn: (email: string, password: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** Signing out keeps this browser's key, so its monitoring data shows again after signing in here.
+   * `forgetBrowser` also stops the key (for shared computers): the data then shows only with the recovery code. */
+  signOut: (options?: { forgetBrowser?: boolean }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -65,15 +68,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const uid = state.status === "signed-in" ? state.user.uid : null;
   useEffect(() => {
-    if (uid) renewPush(getToken, uid).catch((e) => console.warn("Notifications were not renewed:", e));
+    if (!uid) return;
+    // Set up this browser's key first (its recovery code is shown once), then renew notifications with it.
+    setUpBrowser(getToken)
+      .catch((e) => console.warn("This browser was not set up:", e))
+      .then(() => renewPush(getToken, uid))
+      .catch((e) => console.warn("Notifications were not renewed:", e));
   }, [uid, getToken]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options?: { forgetBrowser?: boolean }) => {
     // A signed-out device must not keep getting alerts. Signing out never waits long for this.
+    const token = getToken();
     await Promise.race([
-      getToken()
-        .then(turnOffPush)
-        .catch((e) => console.warn("Notifications were not removed from the server:", e)),
+      Promise.all([
+        token.then(turnOffPush).catch((e) => console.warn("Notifications were not removed from the server:", e)),
+        // The key is deleted here even if the server can't be reached.
+        options?.forgetBrowser ? token.catch(() => "").then(forgetThisBrowser).catch((e) => console.warn("This browser was not forgotten:", e)) : null,
+      ]),
       new Promise((done) => setTimeout(done, 3000)),
     ]);
     await firebaseSignOut(getFirebaseAuth());

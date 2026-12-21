@@ -113,7 +113,8 @@ def adapter(client, token_headers):
     """Route the script's HTTP calls into the in-memory test API."""
     def request(method, url, body=None, headers=None, timeout=30.0):
         path = "/" + url.split("/", 3)[3]
-        h = {k: v for k, v in (headers or {}).items() if k == "Authorization"} or token_headers
+        # The test client signs as browser "a" (X-Test-Browser): zones now belong to a browser's cameras.
+        h = {**token_headers, **{k: v for k, v in (headers or {}).items() if k == "Authorization"}}
         r = client.request(method, path, json=body, headers=h)
         return r.status_code, (r.json() if r.content else {})
     return request
