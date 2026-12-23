@@ -61,7 +61,7 @@ export default function ThemeToggle() {
       type="button"
       onClick={toggle}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      className="flex items-center justify-center w-10 h-10 rounded-lg
+      className="flex items-center justify-center size-11 rounded-lg
                  bg-slate-100 dark:bg-slate-800/80
                  border border-slate-300 dark:border-slate-700
                  text-slate-600 dark:text-slate-300

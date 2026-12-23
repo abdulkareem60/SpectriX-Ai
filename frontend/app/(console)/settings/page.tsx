@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { setTheme, useIsDark } from "@/components/ThemeToggle";
+import PageHeader from "@/components/PageHeader";
 import { quietButton, solidButton } from "@/components/StatePanel";
 import NotificationSettings from "@/components/NotificationSettings";
 import Switch from "@/components/Switch";
@@ -11,7 +12,7 @@ import { MONITORED_CAMERA, RECORDED_CAMERAS, SITE_NAME } from "@/lib/cameras";
 import { setShortcutsEnabled, useShortcutsEnabled } from "@/lib/shortcuts";
 
 const card = "rounded-xl border border-ui-line bg-ui-side p-5";
-const list = "mt-5 grid grid-cols-[130px_1fr] gap-y-3.5 text-xs";
+const list = "mt-5 grid grid-cols-[112px_minmax(0,1fr)] sm:grid-cols-[130px_minmax(0,1fr)] gap-x-3 gap-y-3.5 text-[13px]";
 const link = "text-ui-accent underline underline-offset-2";
 
 export default function SettingsPage() {
@@ -22,10 +23,9 @@ export default function SettingsPage() {
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <h1 className="text-[26px] font-semibold leading-[34px] sm:text-[28px]">Settings</h1>
-      <p className="mt-[9px] text-[13px] leading-4 text-ui-muted">Your workspace on this device.</p>
+      <PageHeader title="Settings" subtitle="Your workspace on this device." />
 
-      <div className="mt-7 grid items-start gap-5 lg:grid-cols-2 xl:max-w-[1001px]">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-2 xl:max-w-[1040px]">
         <section className={card}>
           <h2 className="text-[17px] font-semibold leading-[21px]">Preferences</h2>
           <Switch label="Dark theme" hint="Recommended for control rooms" on={dark} onChange={setTheme} />
@@ -49,7 +49,7 @@ export default function SettingsPage() {
             </>
           ) : (
             <>
-              <p className="mt-4 text-xs leading-5 text-ui-muted">{auth.status === "loading" ? "Loading your account…" : "Sign in to monitor cameras and review incidents."}</p>
+              <p className="mt-4 text-[13px] leading-5 text-ui-muted">{auth.status === "loading" ? "Loading your account…" : "Sign in to monitor cameras and review incidents."}</p>
               {auth.status === "signed-out" && (
                 <Link href="/login" className={`${solidButton} mt-5`}>
                   Sign in
@@ -73,10 +73,10 @@ export default function SettingsPage() {
 
         <section className={card}>
           <h2 className="text-[17px] font-semibold leading-[21px]">Recorded footage</h2>
-          <p className="mt-4 text-xs leading-5 text-ui-muted">
+          <p className="mt-4 text-[13px] leading-5 text-ui-muted">
             {RECORDED_CAMERAS.map((c) => c.name).join(", ")} play saved footage. They aren’t live, aren’t monitored and never raise incidents.
           </p>
-          <p className="mt-3 text-xs leading-5 text-ui-muted">
+          <p className="mt-3 text-[13px] leading-5 text-ui-muted">
             Footage from the{" "}
             <a href="https://mevadata.org" target="_blank" rel="noreferrer" className={link}>
               MEVA dataset

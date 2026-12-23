@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ChartColumn, CircleAlert } from "lucide-react";
 import IncidentsStateMessage from "@/components/IncidentsStateMessage";
+import PageHeader from "@/components/PageHeader";
 import { quietButton, solidButton } from "@/components/StatePanel";
 import {
   type Choice,
@@ -88,33 +89,33 @@ export default function AnalyticsPage() {
   const filterCount = Number(!!filters.camera) + Number(!!filters.zone);
 
   return (
-    <div className="p-4 pb-8 sm:p-7 xl:px-[30px]">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div>
-          <h1 className="text-[28px] font-semibold leading-[34px] sm:text-[28px]">Analytics</h1>
-          <p className="mt-1.5 text-[13px] leading-5 text-ui-muted">Patterns in restricted-zone incidents · times in UTC+05:00</p>
-        </div>
+    <div className="p-4 pb-6 sm:p-7">
+      <PageHeader title="Analytics" subtitle="Patterns in restricted-zone incidents · times in UTC+05:00">
         <div className="flex items-center gap-3 max-md:hidden">
           <Segmented label="Period" choices={PERIODS} value={key} onChange={choosePeriod} />
           <FilterButton onClick={() => setDialog("filter")} count={filterCount} />
         </div>
-      </div>
+      </PageHeader>
 
-      <SelectBox
-        label="Period"
-        className="mt-5 md:hidden"
-        choices={key === "custom" && period ? PERIODS.map((p) => (p.key === "custom" ? { ...p, label: `${periodDays(period)} days, custom` } : p)) : PERIODS}
-        value={key}
-        onChange={choosePeriod}
-      />
-      <div className="mt-3 flex items-center justify-between gap-3 md:mt-4">
-        <FilterChips filters={filters} onChange={setFilters} />
-        <FilterButton onClick={() => setDialog("filter")} count={filterCount} className="ml-auto bg-transparent! px-2! text-ui-muted md:hidden" />
+      <div className="mt-4 flex gap-3 md:hidden">
+        <SelectBox
+          label="Period"
+          className="flex-1"
+          choices={key === "custom" && period ? PERIODS.map((p) => (p.key === "custom" ? { ...p, label: `${periodDays(period)} days, custom` } : p)) : PERIODS}
+          value={key}
+          onChange={choosePeriod}
+        />
+        <FilterButton onClick={() => setDialog("filter")} count={filterCount} />
       </div>
+      {filterCount > 0 && (
+        <div className="mt-3 md:mt-4">
+          <FilterChips filters={filters} onChange={setFilters} />
+        </div>
+      )}
       {key === "custom" && period && (
         <p className="mt-2 text-xs text-ui-muted">
           {dayShortLabel(period.first)} – {dayShortLabel(period.last)} ·{" "}
-          <button type="button" onClick={() => setDialog("custom")} className="text-ui-accent underline underline-offset-2">
+          <button type="button" onClick={() => setDialog("custom")} className="relative text-ui-accent underline underline-offset-2 after:absolute after:-inset-x-2 after:-inset-y-3.5">
             Change
           </button>
         </p>
@@ -181,7 +182,7 @@ function Ready({ items, previous, period, periodKey, now, truncated, onShow30 }:
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-2 xl:grid-cols-4 xl:gap-6">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Tile
           value={pad2(items.length)}
           label="Incidents"
@@ -206,13 +207,14 @@ function Ready({ items, previous, period, periodKey, now, truncated, onShow30 }:
           hint={oldest !== null ? `Oldest waiting ${durationText(now - oldest)}` : "Nothing to review"}
         />
         <Tile
-          value={med === null ? "00" : durationText(med)}
+          value={med === null ? "–" : durationText(med)}
           tone={med === null ? undefined : "accent"}
           label="Median time to acknowledge"
           hint={delays.length ? `Across ${delays.length} acknowledged ${delays.length === 1 ? "incident" : "incidents"}` : "No acknowledged incidents"}
         />
         <Tile
-          value={top ? zoneName(top.zone) : "00"}
+          value={top ? zoneName(top.zone) : "–"}
+          words={!!top}
           label="Busiest zone"
           hint={top ? `${top.count} ${top.count === 1 ? "incident" : "incidents"} · ${cameraName(top.camera)}` : "No recorded entries"}
         />
@@ -245,7 +247,7 @@ function Ready({ items, previous, period, periodKey, now, truncated, onShow30 }:
       ) : (
         <>
           <DailyChart days={byDay(items, period)} />
-          <div className="mt-5 grid gap-5 xl:mt-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6">
+          <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 xl:mt-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6">
             <WeekPattern items={items} onShow30={onShow30} />
             <section className={`${card} p-5`}>
               <h2 className={cardTitle}>Which zones?</h2>
@@ -253,7 +255,7 @@ function Ready({ items, previous, period, periodKey, now, truncated, onShow30 }:
                 {zones.slice(0, 6).map((z) => (
                   <li key={z.key}>
                     <p className="flex justify-between gap-3 text-[13px] font-medium">
-                      <span className="truncate">{z.label}</span>
+                      <span className="min-w-0 break-words">{z.label}</span>
                       <span className="tabular-nums">{z.count}</span>
                     </p>
                     <span className="mt-2.5 block h-2 overflow-hidden rounded-full bg-ui-control" aria-hidden>
@@ -271,15 +273,16 @@ function Ready({ items, previous, period, periodKey, now, truncated, onShow30 }:
   );
 }
 
-function Tile({ value, label, hint, tone }: { value: string; label: string; hint: React.ReactNode; tone?: "danger" | "accent" }) {
+/** `words`: the value is a name, not a figure, so it is smaller and may take two lines. */
+function Tile({ value, label, hint, tone, words }: { value: string; label: string; hint: React.ReactNode; tone?: "danger" | "accent"; words?: boolean }) {
   const color = tone === "danger" ? "text-ui-danger" : tone === "accent" ? "text-ui-accent" : "text-ui-text";
   return (
-    <div className={`${card} flex min-h-[82px] flex-col gap-1 p-3.5 md:flex-row md:items-center md:gap-3 md:px-3.5 xl:min-w-0`}>
-      <p className={`shrink-0 whitespace-nowrap text-[28px] font-medium leading-9 tabular-nums ${color}`}>{value}</p>
-      <div className="min-w-0">
-        <p className="text-[13px] font-semibold leading-4">{label}</p>
-        <p className="mt-1 text-[11px] leading-[14px] text-ui-muted">{hint}</p>
-      </div>
+    <div className={`${card} min-w-0 px-4 py-3.5`}>
+      <p className="text-[13px] font-medium leading-4 text-ui-muted">{label}</p>
+      <p className={`mt-1.5 font-semibold tabular-nums ${color} ${words ? "line-clamp-2 break-words text-[17px] leading-[22px] sm:min-h-9 sm:text-xl sm:leading-9" : "whitespace-nowrap text-2xl leading-9 sm:text-[28px]"}`} title={words ? value : undefined}>
+        {value}
+      </p>
+      <p className="mt-1 text-xs leading-4 text-ui-muted">{hint}</p>
     </div>
   );
 }
@@ -303,18 +306,21 @@ function DailyChart({ days }: { days: DayCount[] }) {
   return (
     <section className={`${card} mt-5 p-5 xl:mt-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className={cardTitle}>How many incidents?</h2>
-        <p className="flex items-center gap-5 text-[11px] text-ui-muted" aria-hidden={asTable}>
+        <h2 className={`${cardTitle} mr-auto`}>How many incidents?</h2>
+        <p className="flex items-center gap-5 text-xs text-ui-muted" aria-hidden={asTable}>
           <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-ui-danger" /> New</span>
           <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-ui-ok" /> Acknowledged</span>
         </p>
+        <button type="button" onClick={() => setAsTable((v) => !v)} className={quietButton}>
+          {asTable ? "Show as chart" : "Show as table"}
+        </button>
       </div>
 
       {asTable ? (
-        <div className="mt-4 max-h-[320px] overflow-auto">
+        <div className="relative mt-4 max-h-[320px] overflow-auto rounded" role="region" aria-label="Incidents per day" tabIndex={0}>
           <table className="w-full text-left text-[13px]">
             <caption className="sr-only">Incidents per day</caption>
-            <thead className="text-[11px] uppercase text-ui-muted">
+            <thead className="text-xs uppercase text-ui-muted">
               <tr className="h-9 border-b border-ui-line [&>th]:font-semibold">
                 <th scope="col">Day</th>
                 <th scope="col" className="text-right">New</th>
@@ -337,12 +343,12 @@ function DailyChart({ days }: { days: DayCount[] }) {
       ) : (
         <div className="relative mt-3">
           <p className="pointer-events-none absolute right-0 top-0 z-10 min-h-8 text-right" aria-live="polite">
-            {shown && <span className="inline-block rounded-md border border-ui-line bg-ui-control px-4 py-2 text-[11px]">{summary(shown)}</span>}
+            {shown && <span className="inline-block rounded-md border border-ui-line bg-ui-control px-4 py-2 text-xs">{summary(shown)}</span>}
           </p>
           <div className="relative ml-7 mt-[52px] h-[124px]">
             {ticks.map((t) => (
               <div key={t} className="absolute inset-x-0 border-t border-ui-line" style={{ bottom: `${(t / max) * 100}%` }} aria-hidden>
-                <span className="absolute -left-7 -translate-y-1/2 text-[11px] text-ui-muted tabular-nums">{t}</span>
+                <span className="absolute -left-7 -translate-y-1/2 text-xs text-ui-muted tabular-nums">{t}</span>
               </div>
             ))}
             <ul className="absolute inset-0 flex items-end" aria-label="Incidents per day">
@@ -375,7 +381,7 @@ function DailyChart({ days }: { days: DayCount[] }) {
           </div>
           <div className="ml-7 mt-2.5 flex" aria-hidden>
             {days.map((d, i) => (
-              <span key={d.day} className="flex-1 truncate text-center text-[11px] text-ui-muted">
+              <span key={d.day} className="min-w-0 flex-1 whitespace-nowrap text-center text-[11px] text-ui-muted max-sm:tracking-tighter md:text-xs">
                 {dense ? (
                   i % 5 === 0 || i === days.length - 1 ? dayShortLabel(d.day).split(" ").slice(1).join(" ") : ""
                 ) : (
@@ -389,10 +395,6 @@ function DailyChart({ days }: { days: DayCount[] }) {
           </div>
         </div>
       )}
-
-      <button type="button" onClick={() => setAsTable((v) => !v)} className="mt-5 h-8 text-[13px] font-medium text-ui-accent underline-offset-2 hover:underline">
-        {asTable ? "Show as chart" : "Show as table"}
-      </button>
     </section>
   );
 }
@@ -419,14 +421,14 @@ function WeekPattern({ items, onShow30 }: { items: Incident[]; onShow30: (() => 
         </div>
       ) : (
         <>
-          <div className="mt-5 overflow-x-auto">
-            <table className="border-separate border-spacing-[3px] text-[11px] text-ui-muted">
+          <div className="relative mt-5 overflow-x-auto rounded" role="region" aria-label="Incidents by weekday and hour" tabIndex={0}>
+            <table className="w-full min-w-[560px] table-fixed border-separate border-spacing-[3px] text-xs text-ui-muted">
               <caption className="sr-only">Incidents by weekday and hour, UTC+05:00</caption>
               <thead>
                 <tr>
-                  <th scope="col"><span className="sr-only">Day</span></th>
+                  <th scope="col" className="w-10"><span className="sr-only">Day</span></th>
                   {Array.from({ length: 24 }, (_, h) => (
-                    <th key={h} scope="col" className="w-[19px] text-left font-normal">
+                    <th key={h} scope="col" className="text-left font-normal">
                       {h % 3 === 0 ? String(h).padStart(2, "0") : <span className="sr-only">{String(h).padStart(2, "0")}</span>}
                     </th>
                   ))}
@@ -437,7 +439,7 @@ function WeekPattern({ items, onShow30 }: { items: Incident[]; onShow30: (() => 
                   <tr key={w}>
                     <th scope="row" className="pr-2 text-left font-normal">{WEEKDAYS[w]}</th>
                     {row.map((n, h) => (
-                      <td key={h} className={`size-[19px] rounded-[3px] ${HEAT[level(n)]}`} title={`${WEEKDAYS[w]} ${String(h).padStart(2, "0")}:00 · ${n}`}>
+                      <td key={h} className={`h-[19px] rounded-[3px] ${HEAT[level(n)]}`} title={`${WEEKDAYS[w]} ${String(h).padStart(2, "0")}:00 · ${n}`}>
                         <span className="sr-only">{n}</span>
                       </td>
                     ))}
@@ -448,7 +450,7 @@ function WeekPattern({ items, onShow30 }: { items: Incident[]; onShow30: (() => 
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-ui-muted">
             <p>{patternSentence(grid)}</p>
-            <p className="flex items-center gap-1.5 text-[11px]" aria-hidden>
+            <p className="flex items-center gap-1.5 text-xs" aria-hidden>
               Fewer {HEAT.slice(1).map((c) => <span key={c} className={`size-2.5 rounded-sm ${c}`} />)} More
             </p>
           </div>
@@ -477,7 +479,7 @@ function LoadingView() {
   const bar = "rounded bg-ui-control";
   return (
     <div role="status" aria-label="Loading analytics" className="animate-pulse">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-6" aria-hidden>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-hidden>
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className={`${card} flex h-[82px] items-center gap-3.5 p-3.5`}>
             <span className={`${bar} h-6 w-[52px]`} />

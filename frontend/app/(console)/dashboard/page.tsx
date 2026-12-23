@@ -3,12 +3,13 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronDown, LayoutGrid, Maximize, PanelRight, VideoOff } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, LayoutGrid, Maximize, PanelRight, VideoOff } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import LiveCameraTile from "@/components/LiveCameraTile";
 import LiveMonitoring from "@/components/live/LiveMonitoring";
 import { LIVE_CONTROL_URL } from "@/lib/liveControl";
 import RecordedTile from "@/components/RecordedTile";
+import Select from "@/components/Select";
 import StatePanel, { quietButton } from "@/components/StatePanel";
 import { useConsoleData } from "@/components/console/ConsoleData";
 import { CameraActivity, CameraPanels, RecordedPanels } from "@/components/console/ExpandedCamera";
@@ -39,7 +40,7 @@ export default function DashboardPage() {
 }
 
 function Dashboard() {
-  const { live, streamStatus, refreshMs, unhandled } = useConsoleData();
+  const { live, streamStatus, refreshMs, unhandled, newCount } = useConsoleData();
   const router = useRouter();
   const params = useSearchParams();
   const expanded = ALL.find((c) => c.id === params.get("camera")) ?? null;
@@ -143,13 +144,21 @@ function Dashboard() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-              <Toggle on={showPeople} onChange={setShowPeople}>Person detections</Toggle>
-              {isLive && <Toggle on={showZones} onChange={setShowZones}>Restricted zones</Toggle>}
+              <Toggle on={showPeople} onChange={setShowPeople}>
+                <span className="sm:hidden">People</span>
+                <span className="max-sm:hidden">Person detections</span>
+              </Toggle>
+              {isLive && (
+                <Toggle on={showZones} onChange={setShowZones}>
+                  <span className="sm:hidden">Zones</span>
+                  <span className="max-sm:hidden">Restricted zones</span>
+                </Toggle>
+              )}
               <button
                 type="button"
                 aria-label="Full screen"
                 onClick={() => void (isLive ? media : recordedMedia).current?.requestFullscreen?.().catch(() => undefined)}
-                className="flex h-[45px] w-[50px] items-center justify-center rounded-[7px] bg-ui-panel text-ui-text transition-colors hover:bg-ui-control"
+                className="flex size-11 items-center justify-center rounded-md bg-ui-panel text-ui-text transition-colors hover:bg-ui-control"
               >
                 <Maximize size={20} strokeWidth={1.7} />
               </button>
@@ -160,16 +169,21 @@ function Dashboard() {
         <MonitoringOverview feed={feed} signedIn={auth.status === "signed-in"} streaming={auth.status === "signed-in" && streamStatus === "open"} />
       )}
 
-      {auth.status === "signed-in" && (
-        <div className={expanded ? "hidden" : undefined}>
-          <PeopleCount live={live} detection={detection} cameraId={PREVIEW_CAMERA_ID} />
-        </div>
+      {/* Below the desktop layout the incident list comes after every camera, so say here that something waits. */}
+      {!expanded && newCount && newCount !== "0" && (
+        <Link href="/incidents" className="mb-4 flex min-h-11 items-center gap-2.5 rounded-md bg-ui-danger-bg px-3.5 text-[13px] font-medium text-ui-danger-text transition-[filter] hover:brightness-110 xl:hidden" data-testid="dashboard-new-incidents">
+          <span className="size-1.5 shrink-0 rounded-full bg-ui-danger" />
+          {newCount} new {newCount === "1" ? "incident needs" : "incidents need"} review
+          <ArrowRight size={16} strokeWidth={1.7} className="ml-auto shrink-0" />
+        </Link>
       )}
 
-      {/* Kept mounted while a camera is expanded, so live video and a shared camera are not dropped. */}
-      {LIVE_CONTROL_URL && (
-        <div className={expanded ? "hidden" : undefined}>
-          <LiveMonitoring />
+      {/* Side by side on desktop, so the camera feeds stay near the top. A connected camera's video takes the full width.
+          Kept mounted while a camera is expanded, so live video and a shared camera are not dropped. */}
+      {auth.status === "signed-in" && (
+        <div className={expanded ? "hidden" : `mb-7 grid grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6 ${LIVE_CONTROL_URL ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:has-[figure]:grid-cols-[minmax(0,1fr)]" : ""}`}>
+          <PeopleCount live={live} detection={detection} cameraId={PREVIEW_CAMERA_ID} />
+          {LIVE_CONTROL_URL && <LiveMonitoring />}
         </div>
       )}
 
@@ -178,15 +192,19 @@ function Dashboard() {
           {!expanded && (
             <div className="mb-[22px] flex flex-wrap items-center gap-2.5">
               <h2 className="text-[17px] font-semibold leading-[21px]">Camera feeds</h2>
-              <span className="mr-auto text-[11px] text-ui-muted">{ALL.length} cameras</span>
+              <span className="mr-auto text-xs text-ui-muted">{ALL.length} cameras</span>
               <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
-                <Select label="Area" value={area} onChange={setArea} options={AREAS} />
-                <Select label="Status" value={status} onChange={setStatus} options={STATUSES} />
+                <Select label="Area" value={area} onChange={setArea} className="flex-1 sm:w-[155px] sm:flex-none">
+                  {Object.entries(AREAS).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+                </Select>
+                <Select label="Status" value={status} onChange={setStatus} className="flex-1 sm:w-[155px] sm:flex-none">
+                  {Object.entries(STATUSES).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+                </Select>
                 <div className="hidden gap-2 sm:flex" role="group" aria-label="Layout">
                   <LayoutButton label="Grid view" active={layout === "grid"} onClick={() => setLayout("grid")}>
                     <LayoutGrid size={18} strokeWidth={1.7} />
                   </LayoutButton>
-                  <LayoutButton label="Focus view" wide active={layout === "focus"} onClick={() => setLayout("focus")}>
+                  <LayoutButton label="Focus view" active={layout === "focus"} onClick={() => setLayout("focus")}>
                     <PanelRight size={18} strokeWidth={1.7} />
                   </LayoutButton>
                 </div>
@@ -210,7 +228,7 @@ function Dashboard() {
                   showZones={showZones}
                   action={
                     canEditZones && (
-                      <Link href={`/zones?camera=${MONITORED_CAMERA.id}`} className="relative flex h-9 items-center rounded-md bg-ui-control px-3.5 text-[11px] font-medium text-ui-text transition-colors after:absolute after:-inset-1 hover:bg-ui-control-hover">
+                      <Link href={`/zones?camera=${MONITORED_CAMERA.id}`} className="relative flex h-9 items-center rounded-md bg-ui-control px-3.5 text-xs font-medium text-ui-text transition-colors after:absolute after:-inset-1 hover:bg-ui-control-hover">
                         Edit zone
                       </Link>
                     )
@@ -258,18 +276,18 @@ function Dashboard() {
                   />
                 </div>
               )}
-              <ul className="mt-2 flex flex-wrap gap-x-[50px] gap-y-1.5 text-[10px] leading-3" aria-label="Status key">
-                <li className="text-ui-ok">LIVE&nbsp; Real-time stream</li>
-                <li className="text-ui-accent">PREVIEW&nbsp; Timed snapshots</li>
-                <li className="text-ui-warn">STALE&nbsp; Frozen image</li>
-                <li className="text-ui-danger">OFFLINE&nbsp; No connection</li>
-                <li className="text-ui-muted">RECORDED&nbsp; Saved footage</li>
+              <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs" aria-label="Status key">
+                <li className="text-ui-muted"><span className="font-semibold text-ui-ok">LIVE</span>&nbsp; Real-time stream</li>
+                <li className="text-ui-muted"><span className="font-semibold text-ui-accent">PREVIEW</span>&nbsp; Timed snapshots</li>
+                <li className="text-ui-muted"><span className="font-semibold text-ui-warn">STALE</span>&nbsp; Frozen image</li>
+                <li className="text-ui-muted"><span className="font-semibold text-ui-danger">OFFLINE</span>&nbsp; No connection</li>
+                <li className="text-ui-muted"><span className="font-semibold text-ui-muted">RECORDED</span>&nbsp; Saved footage</li>
               </ul>
             </>
           )}
         </section>
 
-        <aside className="w-full shrink-0 xl:w-[340px]">
+        <aside aria-label={expanded ? "Camera details" : "Latest incidents"} className="w-full shrink-0 xl:w-[340px]">
           {!expanded ? (
             <RecentIncidents state={recent.state} onReview={setReviewing} onRetry={() => void recent.reload()} />
           ) : isLive ? (
@@ -285,27 +303,7 @@ function Dashboard() {
   );
 }
 
-function Select<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: Record<T, string> }) {
-  return (
-    <label className="relative flex-1 sm:flex-none">
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className="h-11 w-full cursor-pointer appearance-none rounded-md bg-ui-panel pl-[13px] pr-9 text-xs transition-colors hover:bg-ui-control sm:h-9 sm:w-[155px]"
-      >
-        {(Object.keys(options) as T[]).map((k) => (
-          <option key={k} value={k}>
-            {options[k]}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={18} strokeWidth={1.7} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ui-muted" />
-    </label>
-  );
-}
-
-function LayoutButton({ label, active, wide, onClick, children }: { label: string; active: boolean; wide?: boolean; onClick: () => void; children: React.ReactNode }) {
+function LayoutButton({ label, active, onClick, children }: { label: string; active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -313,7 +311,7 @@ function LayoutButton({ label, active, wide, onClick, children }: { label: strin
       aria-pressed={active}
       title={label}
       onClick={onClick}
-      className={`flex h-9 items-center justify-center rounded-md transition-colors ${wide ? "w-[63px]" : "w-10"} ${active ? "bg-ui-active text-ui-accent dark:bg-[#21333f]" : "bg-ui-panel text-ui-muted hover:bg-ui-control hover:text-ui-text"}`}
+      className={`flex size-11 items-center justify-center rounded-md transition-colors ${active ? "bg-ui-active text-ui-accent dark:bg-[#21333f]" : "bg-ui-panel text-ui-muted hover:bg-ui-control hover:text-ui-text"}`}
     >
       {children}
     </button>
@@ -326,7 +324,7 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolea
       type="button"
       aria-pressed={on}
       onClick={() => onChange(!on)}
-      className={`flex h-8 items-center gap-2.5 rounded-md px-[11px] text-[11px] font-medium transition-colors max-sm:h-11 sm:min-w-[160px] xl:min-w-[194px] ${on ? "bg-ui-active text-ui-accent dark:bg-[#162c35]" : "bg-ui-panel text-ui-muted hover:bg-ui-control"}`}
+      className={`flex h-11 items-center gap-2 rounded-md px-3.5 text-xs font-medium transition-colors ${on ? "bg-ui-active text-ui-accent dark:bg-[#162c35]" : "bg-ui-panel text-ui-muted hover:bg-ui-control"}`}
     >
       <Check size={14} className={on ? "" : "invisible"} /> {children}
     </button>

@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { Check, FileSearch, FileText, Info, Loader } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import IncidentsStateMessage from "@/components/IncidentsStateMessage";
+import { IncidentStatusBadge } from "@/components/IncidentBadges";
+import PageHeader from "@/components/PageHeader";
 import StatePanel, { quietButton } from "@/components/StatePanel";
 import IncidentReviewDialog from "@/components/console/IncidentReviewDialog";
 import { CustomRangeDialog, card, cardTitle } from "@/components/insights/InsightsControls";
@@ -62,7 +64,7 @@ function periodFor(key: PeriodKey, today: number, custom: Period | null): Period
 }
 
 const option = (on: boolean) =>
-  `flex h-11 min-w-0 items-center justify-center rounded-md px-1.5 text-center text-[13px] transition-colors [&_.opt]:text-xs ${
+  `flex min-h-11 min-w-0 items-center justify-center break-words rounded-md px-1 py-1.5 text-center text-[13px] transition-colors [&_.opt]:text-xs ${
     on ? "bg-ui-active font-semibold text-ui-text ring-1 ring-ui-accent" : "bg-ui-control hover:bg-ui-control-hover"
   }`;
 
@@ -75,6 +77,7 @@ export default function ReportsPage() {
           <StatePanel
             testId="reports-no-access"
             icon={<FileText size={32} strokeWidth={1.4} className="text-ui-accent" />}
+            as="h1"
             title="Reports are for supervisors and administrators"
             body="Ask a supervisor if you need a report."
           />
@@ -145,10 +148,10 @@ function Reports() {
   );
 
   const createBar = (
-    <div>
-      <div role="group" aria-label="Format" className="grid grid-cols-2 gap-1 rounded-lg border border-ui-line bg-ui-side p-1">
+    <div className="max-md:grid max-md:grid-cols-[132px_minmax(0,1fr)] max-md:items-center max-md:gap-x-3">
+      <div role="group" aria-label="Format" className="grid grid-cols-2 gap-1 rounded-lg bg-ui-control p-1">
         {(["pdf", "xlsx"] as const).map((f) => (
-          <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)} className={`${option(format === f)} bg-transparent`}>
+          <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)} className={`flex h-9 items-center justify-center rounded-md px-1.5 text-[13px] transition-colors max-md:h-11 ${format === f ? "bg-ui-active font-semibold text-ui-accent" : "text-ui-muted hover:bg-ui-control-hover hover:text-ui-text"}`}>
             <span className="max-md:hidden">{f === "pdf" ? "PDF · readable" : "XLSX · one row per incident"}</span>
             <span className="md:hidden">{f.toUpperCase()}</span>
           </button>
@@ -159,13 +162,13 @@ function Reports() {
         onClick={() => void create()}
         disabled={!!progress || state.phase !== "ready"}
         data-testid="create-report"
-        className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-md bg-ui-solid text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+        className="flex h-11 w-full items-center justify-center gap-2 md:mt-3 rounded-md bg-ui-solid text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
       >
         {progress && <Loader size={16} className="animate-spin" aria-hidden />}
         {progress ?? `Create ${formatLabel} report`}
       </button>
       {outcome && (
-        <p className={`mt-2.5 flex gap-2 text-xs leading-[18px] ${outcome.ok ? "text-ui-muted" : "text-ui-danger-text"}`} role={outcome.ok ? "status" : "alert"} data-testid="report-outcome">
+        <p className={`mt-2.5 flex gap-2 text-xs max-md:col-span-2 leading-[18px] ${outcome.ok ? "text-ui-muted" : "text-ui-danger-text"}`} role={outcome.ok ? "status" : "alert"} data-testid="report-outcome">
           {outcome.ok ? <Check size={14} className="mt-0.5 shrink-0 text-ui-ok" aria-hidden /> : <Info size={14} className="mt-0.5 shrink-0" aria-hidden />}
           <span className="min-w-0 break-words">{outcome.text}</span>
         </p>
@@ -174,9 +177,8 @@ function Reports() {
   );
 
   return (
-    <div className="p-4 pb-8 sm:p-7">
-      <h1 className="text-[28px] font-semibold leading-[34px]">Reports</h1>
-      <p className="mt-2 text-[13px] leading-5 text-ui-muted">Create a fixed record of restricted-zone incidents for a period. Times in UTC+05:00.</p>
+    <div className="p-4 pb-6 max-md:pb-0 sm:p-7">
+      <PageHeader title="Reports" subtitle="Create a fixed record of restricted-zone incidents for a period. Times in UTC+05:00." />
 
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[440px_minmax(0,1fr)]">
         <section className={`${card} p-4 sm:p-5`} aria-labelledby="new-report">
@@ -222,9 +224,9 @@ function Reports() {
           <p className="mt-1 text-xs text-ui-muted">The only event type SpectriX Ai records today.</p>
 
           {formAndFile}
-          <h3 className="mt-6 text-[13px] font-semibold max-md:hidden">Format</h3>
-          <div className="mt-3 max-md:hidden">{createBar}</div>
           <p className="mt-3 text-xs text-ui-muted">Uses saved incident records. Statuses are as of the moment you create the report.</p>
+          {/* Stays in view while the choices scroll, so the main action never drops below the fold. */}
+          <div className="sticky bottom-0 -mx-5 -mb-5 mt-5 rounded-b-xl border-t border-ui-line bg-ui-panel px-5 pb-5 pt-4 max-md:hidden">{createBar}</div>
         </section>
 
         <section className={`${card} min-w-0 p-4 sm:p-5`} aria-labelledby="check-results">
@@ -338,13 +340,14 @@ function Results({ items, period, truncated, uid, onReview, onTryWeek, camera }:
         </div>
       ) : (
         <>
-          <p className="mt-4 text-xs text-ui-muted">
-            By camera: {byCamera.map((c) => `${c.label} ${c.count}`).join(" · ")} · By zone: {byZone.map((z) => `${z.label} ${z.count}`).join(" · ")}
-          </p>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-[13px]">
+          <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs leading-5">
+            <Breakdown label="By camera" counts={byCamera} />
+            <Breakdown label="By zone" counts={byZone} />
+          </dl>
+          <div className="relative mt-4 overflow-x-auto rounded" role="region" aria-label="Incidents in this report" tabIndex={0}>
+            <table className="w-full min-w-[680px] text-left text-[13px]">
               <caption className="sr-only">Incidents in this report, newest first</caption>
-              <thead className="text-[11px] uppercase text-ui-muted">
+              <thead className="text-xs uppercase text-ui-muted">
                 <tr className="h-10 border-y border-ui-line [&>th]:pr-3 [&>th]:font-semibold">
                   <th scope="col">Incident</th>
                   <th scope="col">Date &amp; time</th>
@@ -358,23 +361,21 @@ function Results({ items, period, truncated, uid, onReview, onTryWeek, camera }:
                 {rows.map((i) => (
                   <tr key={i.id} className="h-[52px] border-b border-ui-line [&>td]:pr-3">
                     <td>
-                      <button type="button" onClick={() => onReview(i)} className="whitespace-nowrap font-medium text-ui-accent underline underline-offset-2" aria-label={`Review ${shortId(i.id)}`}>
+                      <button type="button" onClick={() => onReview(i)} className="inline-flex h-11 items-center whitespace-nowrap font-medium text-ui-accent underline underline-offset-2" aria-label={`Review ${shortId(i.id)}`}>
                         {shortId(i.id)}
                       </button>
                     </td>
                     <td className="whitespace-nowrap tabular-nums">{dateTimePKT(i.occurred_at)}</td>
-                    <td>{cameraName(i.camera_id)}</td>
+                    <td className="whitespace-nowrap">{cameraName(i.camera_id)}</td>
                     <td>{zoneName(i.zone_id)}</td>
                     <td>
-                      <span className={`inline-flex h-7 items-center rounded px-2 text-xs ${i.status === "new" ? "bg-ui-danger-pill text-ui-danger-text" : "bg-ui-ok-bg text-ui-ok"}`}>
-                        {i.status === "new" ? "New" : "Acknowledged"}
-                      </span>
+                      <IncidentStatusBadge status={i.status} />
                     </td>
                     <td className="text-xs">
                       {i.status === "acknowledged" ? (
                         <>
                           <span className="block tabular-nums">{i.acknowledged_at ? timePKT(i.acknowledged_at) : "—"}</span>
-                          {i.acknowledged_by && uid === i.acknowledged_by && <span className="block text-[11px] text-ui-muted">By you</span>}
+                          {i.acknowledged_by && uid === i.acknowledged_by && <span className="block text-xs text-ui-muted">By you</span>}
                         </>
                       ) : (
                         <span aria-label="Not acknowledged">—</span>
@@ -392,6 +393,21 @@ function Results({ items, period, truncated, uid, onReview, onTryWeek, camera }:
           )}
         </>
       )}
+    </>
+  );
+}
+
+function Breakdown({ label, counts }: { label: string; counts: { label: string; count: number }[] }) {
+  return (
+    <>
+      <dt className="text-ui-muted">{label}</dt>
+      <dd className="flex min-w-0 flex-wrap gap-x-4">
+        {counts.map((c) => (
+          <span key={c.label} className="min-w-0 break-words">
+            {c.label} <span className="font-semibold tabular-nums">{c.count}</span>
+          </span>
+        ))}
+      </dd>
     </>
   );
 }

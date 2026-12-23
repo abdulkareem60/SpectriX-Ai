@@ -26,7 +26,7 @@ export default function SystemStatus() {
   }, []);
 
   return (
-    <span role="status" data-testid="system-status" className={`inline-flex items-center gap-2 text-xs ${ok === false ? "text-ui-danger" : "text-ui-muted"}`}>
+    <span role="status" data-testid="system-status" className={`inline-flex items-center gap-2 whitespace-nowrap text-xs ${ok === false ? "text-ui-danger" : "text-ui-muted"}`}>
       <span className={`size-1.5 shrink-0 rounded-full ${ok ? "bg-ui-ok" : ok === false ? "bg-ui-danger" : "bg-ui-dim"}`} />
       {ok ? "System operational" : ok === false ? "Service unavailable · reconnecting" : "Checking status…"}
     </span>

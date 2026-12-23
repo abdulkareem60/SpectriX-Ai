@@ -29,26 +29,26 @@ export default function MonitoringOverview({ feed, signedIn, streaming }: { feed
     { value: attention ? 1 : 0, label: "Cameras need attention", note: !attention ? "No stale or offline cameras" : state === "stale" ? "1 stale feed" : "1 offline", tone: "text-ui-warn" },
   ];
   return (
-    <div className="mb-[26px]">
+    <div className="mb-4 sm:mb-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold leading-[34px] sm:text-[28px]">Live monitoring</h1>
-          <p className="mt-[9px] text-[13px] leading-4 text-ui-muted">Your site, in view. Stay on top of every signal.</p>
+          <p className="mt-1.5 text-[13px] leading-5 text-ui-muted">Your site, in view. Stay on top of every signal.</p>
         </div>
-        <div className="sm:text-right">
-          <p className={`flex items-center gap-2 text-[10px] font-semibold leading-3 sm:justify-end ${running ? "text-ui-ok" : "text-ui-warn"}`} role="status" data-testid="operations-status">
+        <div className="max-sm:flex max-sm:w-full max-sm:flex-row-reverse max-sm:items-center max-sm:justify-between sm:text-right">
+          <p className={`flex items-center gap-2 text-[11px] font-semibold leading-[14px] sm:justify-end ${running ? "text-ui-ok" : "text-ui-warn"}`} role="status" data-testid="operations-status">
             <span className="size-1.5 rounded-full bg-current" />
             {status}
           </p>
-          <p className="mt-2 text-xl font-medium leading-6 tabular-nums">{now ? clockPKT(now) : "--:--:--"}</p>
+          <p className="text-xl sm:mt-2 font-medium leading-6 tabular-nums">{now ? clockPKT(now) : "--:--:--"}</p>
         </div>
       </div>
-      <dl className="mt-[23px] grid grid-cols-2 gap-3 sm:gap-6 xl:grid-cols-4">
+      <dl className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {tiles.map((t) => (
-          <div key={t.label} className="flex min-h-[82px] flex-col gap-x-5 gap-y-1 rounded-[10px] bg-ui-panel px-[18px] py-3.5 sm:flex-row">
-            <dt className="text-[13px] font-medium leading-4 sm:mt-[3px]">
+          <div key={t.label} className="flex flex-col gap-x-4 gap-y-1 rounded-[10px] bg-ui-panel px-4 py-3.5 sm:flex-row sm:items-center">
+            <dt className="text-[13px] font-medium leading-4">
               {t.label}
-              <span className="mt-[7px] block text-[11px] font-normal leading-[13px] text-ui-muted">{t.note}</span>
+              <span className="mt-1 block text-xs font-normal leading-4 text-ui-muted">{t.note}</span>
             </dt>
             <dd className={`-order-1 min-w-[37px] text-[28px] font-semibold leading-[34px] tabular-nums ${t.tone}`}>{pad(t.value)}</dd>
           </div>

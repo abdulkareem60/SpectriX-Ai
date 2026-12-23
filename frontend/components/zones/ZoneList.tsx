@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { VideoOff } from "lucide-react";
+import { Eye, PenLine, VideoOff } from "lucide-react";
+import PageHeader from "../PageHeader";
 import StatePanel, { quietButton } from "../StatePanel";
 import { useCameraStill } from "./useCameraStill";
 import { useZones } from "./useZones";
@@ -27,18 +28,16 @@ export default function ZoneList({ camera, canEdit, role }: { camera: CameraInfo
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <p className="text-xs text-ui-muted max-sm:hidden">Workspace / Zones</p>
-      <div className="mt-2 flex flex-wrap items-end justify-between gap-4 sm:mt-3">
-        <div>
-          <h1 className="text-[26px] font-semibold leading-[34px] sm:text-[28px]">Zones</h1>
-          <p className="mt-[9px] text-[13px] leading-5 text-ui-muted">Choose a camera to inspect or manage its restricted boundaries.</p>
-        </div>
-        <p className="flex h-9 items-center rounded-md bg-ui-active px-4 text-xs font-medium text-ui-accent">
-          <span className="capitalize">{role ?? "No role"}</span>&nbsp;· {canEdit ? "Edit access" : "View only"}
+      <PageHeader title="Zones" subtitle="Choose a camera to inspect or manage its restricted boundaries.">
+        <p className="flex items-center gap-2 text-xs text-ui-muted sm:h-9">
+          {canEdit ? <PenLine size={16} strokeWidth={1.7} /> : <Eye size={16} strokeWidth={1.7} />}
+          <span>
+            <span className="capitalize">{role ?? "No role"}</span> · {canEdit ? "Edit access" : "View only"}
+          </span>
         </p>
-      </div>
+      </PageHeader>
 
-      <div className="mt-6 flex min-h-[62px] flex-wrap items-center gap-x-16 gap-y-2 rounded-lg bg-ui-panel px-5 py-3 text-xs text-ui-muted">
+      <div className="mt-5 flex min-h-12 flex-wrap items-center gap-x-8 gap-y-1.5 rounded-lg bg-ui-panel px-5 py-3 text-xs text-ui-muted">
         <span className="text-sm font-semibold text-ui-text">{RECORDED_CAMERAS.length + 1} cameras</span>
         <span role="status">
           {zones.phase === "ready" ? `${active.length} active ${active.length === 1 ? "zone" : "zones"}` : zones.phase === "loading" ? "Loading zones…" : "Zones unavailable"}
@@ -100,22 +99,22 @@ interface CardProps {
 function Card({ camera, badge, image, zone, href, action }: CardProps) {
   return (
     <li className="flex flex-col overflow-hidden rounded-[10px] border border-ui-line bg-ui-panel" data-testid="zone-camera" data-camera={camera.id}>
-      <div className="dark relative aspect-[430/195] bg-[#1b2a38]">
+      <div className="dark relative aspect-[2/1] bg-[#1b2a38]">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element -- object URL of an authenticated fetch, or a small local poster
           <img src={image} alt="" loading="lazy" className={`absolute inset-0 h-full w-full object-cover ${badge.text === "Recorded" ? "brightness-[.92] saturate-[.8]" : ""}`} />
         ) : (
           <p className="absolute inset-0 flex items-center justify-center text-xs text-ui-muted">{badge.text === "Connecting" ? "Loading image…" : "No image available"}</p>
         )}
-        <span className={`absolute left-3 top-3 flex h-6 min-w-[70px] items-center rounded bg-[#0b131d] px-[9px] text-[10px] font-semibold uppercase ${badge.tone}`}>{badge.text}</span>
+        <span className={`absolute left-3 top-3 flex h-6 min-w-[70px] items-center rounded bg-[#0b131d] px-[9px] text-[11px] font-semibold uppercase ${badge.tone}`}>{badge.text}</span>
       </div>
       <div className="flex flex-1 items-end justify-between gap-3 p-4">
-        <div className="min-w-0">
+        <div className="min-w-0 self-start">
           <h2 className="truncate text-[15px] font-semibold leading-[18px]">{camera.name}</h2>
-          <p className="mt-2 text-[11px] leading-[13px] text-ui-muted">
+          <p className="mt-2 text-xs leading-4 text-ui-muted">
             {camera.code} · {camera.area}
           </p>
-          <p className={`mt-3 truncate text-xs leading-4 ${zone === "Not monitored" || zone === "No zone" ? "text-ui-muted" : "text-ui-accent"}`}>{zone}</p>
+          <p className={`mt-3 line-clamp-2 break-words text-xs leading-4 ${zone === "Not monitored" || zone === "No zone" ? "text-ui-muted" : "text-ui-accent"}`} title={zone}>{zone}</p>
         </div>
         <Link href={href} aria-label={`${action}, ${camera.name}`} className={`${quietButton} min-w-[118px] shrink-0 text-xs!`}>
           {action}

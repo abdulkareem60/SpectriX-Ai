@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronDown, ListFilter, Search, X } from "lucide-react";
+import { ArrowRight, Check, ListFilter, Search, X } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import IncidentsStateMessage from "@/components/IncidentsStateMessage";
 import { IncidentStatusBadge } from "@/components/IncidentBadges";
+import PageHeader from "@/components/PageHeader";
+import Select from "@/components/Select";
 import StatePanel, { quietButton, solidButton } from "@/components/StatePanel";
 import { useConsoleData } from "@/components/console/ConsoleData";
 import IncidentFiltersDialog, { type IncidentFilters, dateOptions } from "@/components/console/IncidentFiltersDialog";
@@ -99,7 +101,7 @@ export default function IncidentsPage() {
     unhandled.applyUpdate(incident);
   };
 
-  const count = `${items.length}${state.phase === "ready" && state.nextCursor ? "+" : ""}`;
+  const count = `${items.length}${items.length && state.phase === "ready" && state.nextCursor ? "+" : ""}`;
   // The console keeps counting new incidents while this list stands still.
   const newest = unhandled.state.phase === "ready" ? unhandled.state.items[0] : undefined;
   const outdated = state.phase === "ready" && !!newest && !filters.camera && !filters.date && filters.status !== "acknowledged" && !state.items.some((i) => Date.parse(i.occurred_at) >= Date.parse(newest.occurred_at));
@@ -108,25 +110,19 @@ export default function IncidentsPage() {
 
   return (
     <div className="flex min-h-full flex-col p-4 pb-6 sm:p-7">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 sm:mt-1">
-        <div>
-          <h1 className="text-[26px] font-semibold leading-[34px] sm:text-[28px]">Incidents</h1>
-          <p className="mt-1.5 text-sm leading-[17px] text-ui-muted">
-            <span className="sm:hidden">Find the signal. Review what matters.</span>
-            <span className="max-sm:hidden">Find events across your site and keep every response accounted for.</span>
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-3 max-md:w-full md:min-h-[104px]">
-          <button type="button" onClick={openHelp} className="hidden h-11 w-[174px] items-center gap-2 rounded-md bg-ui-panel px-3.5 text-[13px] font-medium transition-colors hover:bg-ui-control md:flex">
-            <span aria-hidden>?</span> Help &amp; shortcuts
-          </button>
+      <PageHeader title="Incidents" subtitle="Find events across your site and keep every response accounted for.">
+        <div className="flex flex-wrap items-center gap-3 max-md:w-full">
           {newCount && newCount !== "0" && (
-            <p className="flex h-9 w-full items-center gap-1.5 rounded-md bg-ui-danger-bg px-[15px] text-[13px] font-medium text-ui-danger md:w-[310px]" data-testid="new-incidents-strip">
-              <span className="mr-1.5 font-semibold">{newCount}</span> new {newCount === "1" ? "incident needs" : "incidents need"} review
+            <p className="flex h-11 items-center gap-2.5 rounded-md bg-ui-danger-bg px-3.5 text-[13px] font-medium text-ui-danger-text max-md:w-full" data-testid="new-incidents-strip">
+              <span className="size-1.5 shrink-0 rounded-full bg-ui-danger" />
+              {newCount} new {newCount === "1" ? "incident needs" : "incidents need"} review
             </p>
           )}
+          <button type="button" onClick={openHelp} className={`${quietButton} max-md:hidden`}>
+            <span aria-hidden>?</span> Help &amp; shortcuts
+          </button>
         </div>
-      </div>
+      </PageHeader>
 
       {linkError && (
         <p className="mt-4 rounded-md bg-ui-danger-bg px-3.5 py-2.5 text-xs text-ui-danger-text" role="alert">
@@ -134,12 +130,12 @@ export default function IncidentsPage() {
         </p>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-[29px] gap-y-2 md:-mt-2">
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
         <button
           type="button"
           onClick={clearAll}
           aria-pressed={!chips.length}
-          className={`flex h-11 w-[132px] items-center rounded-md px-3.5 text-[13px] font-semibold transition-colors md:w-[169px] ${chips.length ? "bg-ui-panel text-ui-muted hover:bg-ui-control" : "bg-ui-active text-ui-accent"}`}
+          className={`flex h-11 items-center rounded-md px-4 text-[13px] font-semibold transition-colors ${chips.length ? "bg-ui-panel text-ui-muted hover:bg-ui-control" : "bg-ui-active text-ui-accent"}`}
         >
           All incidents
         </button>
@@ -152,35 +148,35 @@ export default function IncidentsPage() {
         <p className="ml-auto text-xs text-ui-muted">Newest first</p>
       </div>
 
-      <div className="mt-4 flex gap-3 md:mt-[22px]" role="search">
-        <label className="relative min-w-0 flex-1 xl:max-w-[390px]">
+      <div className="mt-4 flex gap-3" role="search">
+        <label className="relative min-w-0 flex-1 md:flex-[1.6]">
           <span className="sr-only">Search ID, camera, or zone</span>
-          <Search size={20} strokeWidth={1.7} className="pointer-events-none absolute left-3.5 top-3.5 text-ui-muted" />
+          <Search size={20} strokeWidth={1.7} className="pointer-events-none absolute left-3.5 top-3 text-ui-muted" />
           <input
             ref={search}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && (query ? setQuery("") : e.currentTarget.blur())}
-            placeholder="Search ID, camera, or zone"
+            placeholder="ID, camera or zone"
             data-testid="search-input"
-            className="h-12 w-full rounded-md bg-ui-panel pl-11 pr-9 text-base placeholder:text-sm placeholder:text-ui-muted md:text-sm"
+            className="h-11 w-full rounded-md border border-ui-line bg-ui-panel pl-11 pr-3 md:pr-9 text-base placeholder:text-sm max-md:placeholder:tracking-tight placeholder:text-ui-muted md:text-sm"
           />
-          {!query && <kbd className="pointer-events-none absolute right-4 top-4 hidden font-sans text-[13px] leading-4 text-ui-muted md:block">/</kbd>}
+          {!query && <kbd className="pointer-events-none absolute right-4 top-3.5 hidden font-sans text-[13px] leading-4 text-ui-muted md:block">/</kbd>}
         </label>
-        <Select label="Camera" className="hidden md:block" value={filters.camera ?? ""} onChange={(v) => setFilters({ ...filters, camera: v || undefined })}>
+        <Select label="Camera" className="min-w-0 max-w-[216px] flex-1 hidden md:block" value={filters.camera ?? ""} onChange={(v) => setFilters({ ...filters, camera: v || undefined })}>
           <option value="">All cameras</option>
           {cameras.map((c) => <option key={c} value={c}>{cameraName(c)}</option>)}
         </Select>
-        <Select label="Event type" className="hidden xl:block" value={filters.type ?? ""} onChange={(v) => setFilters({ ...filters, type: (v || undefined) as EventType | undefined })}>
+        <Select label="Event type" className="min-w-0 max-w-[216px] flex-1 hidden xl:block" value={filters.type ?? ""} onChange={(v) => setFilters({ ...filters, type: (v || undefined) as EventType | undefined })}>
           <option value="">All event types</option>
           {EVENT_TYPES.map((t) => <option key={t} value={t}>{eventLabel(t)}</option>)}
         </Select>
-        <Select label="Date" className="hidden xl:block" value={dateKey} onChange={(v) => setFilters({ ...filters, date: dates.find((d) => d.key === v) })}>
+        <Select label="Date" className="min-w-0 max-w-[216px] flex-1 hidden xl:block" value={dateKey} onChange={(v) => setFilters({ ...filters, date: dates.find((d) => d.key === v) })}>
           <option value="">All dates</option>
           {dates.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
         </Select>
-        <Select label="Status" className="hidden md:block" value={filters.status ?? ""} onChange={(v) => setFilters({ ...filters, status: (v || undefined) as IncidentStatus | undefined })}>
+        <Select label="Status" className="min-w-0 max-w-[216px] flex-1 hidden md:block" value={filters.status ?? ""} onChange={(v) => setFilters({ ...filters, status: (v || undefined) as IncidentStatus | undefined })}>
           <option value="">All statuses</option>
           <option value="new">New</option>
           <option value="acknowledged">Acknowledged</option>
@@ -191,7 +187,7 @@ export default function IncidentsPage() {
           aria-haspopup="dialog"
           aria-label="Filters"
           data-testid="open-filters"
-          className="flex h-12 w-[54px] shrink-0 items-center justify-center gap-3 rounded-md bg-ui-panel text-[13px] font-medium transition-colors hover:bg-ui-control md:w-auto md:px-3.5 xl:hidden"
+          className="flex h-11 w-[54px] shrink-0 items-center justify-center gap-3 rounded-md border border-ui-line bg-ui-panel text-[13px] font-medium transition-colors hover:bg-ui-control md:w-auto md:px-3.5 xl:hidden"
         >
           <span className="max-md:hidden">Filters</span> <ListFilter size={18} strokeWidth={1.7} className="text-ui-accent" />
         </button>
@@ -205,7 +201,7 @@ export default function IncidentsPage() {
               type="button"
               onClick={c.clear}
               aria-label={`Remove filter ${c.label}`}
-              className="inline-flex h-11 max-w-full items-center gap-2.5 rounded-md bg-ui-active px-2.5 text-[11px] font-medium text-ui-accent transition-colors hover:bg-ui-control-hover"
+              className="inline-flex h-11 max-w-full items-center gap-2.5 rounded-md bg-ui-active px-2.5 text-xs font-medium text-ui-accent transition-colors hover:bg-ui-control-hover"
             >
               <span className="truncate">{c.label}</span> <X size={14} />
             </button>
@@ -216,7 +212,7 @@ export default function IncidentsPage() {
         </div>
       )}
 
-      <div className="mt-4 flex items-baseline justify-between gap-4 text-xs text-ui-muted md:mt-6">
+      <div className="mt-4 flex items-baseline justify-between gap-4 text-xs text-ui-muted md:mt-5">
         <p aria-live="polite">
           {state.phase === "ready" && (
             <>
@@ -225,7 +221,7 @@ export default function IncidentsPage() {
             </>
           )}
         </p>
-        <p className="text-[11px]"><span className="max-md:hidden">Time zone: </span>UTC+05:00</p>
+        <p className="text-xs"><span className="max-md:hidden">Time zone: </span>UTC+05:00</p>
       </div>
 
       <div className="mt-3 flex flex-1 flex-col">
@@ -260,12 +256,12 @@ export default function IncidentsPage() {
             <div className="hidden overflow-hidden rounded-lg md:block">
               <table className="w-full text-left" data-testid="incidents-table">
                 <caption className="sr-only">Incidents, newest first</caption>
-                <thead className="bg-ui-side text-[11px] uppercase text-ui-muted">
+                <thead className="bg-ui-side text-xs uppercase text-ui-muted">
                   <tr className="h-11 [&>th]:px-3 [&>th]:font-semibold [&>th:first-child]:pl-5">
                     <th scope="col">Event<span className="xl:hidden"> / Camera / Zone</span></th>
                     <th scope="col" className="max-xl:hidden">Camera</th>
                     <th scope="col" className="max-xl:hidden">Zone</th>
-                    <th scope="col" aria-sort="descending">Date &amp; time <span aria-hidden>↓</span></th>
+                    <th scope="col" aria-sort="descending" className="whitespace-nowrap">Date &amp; time <span aria-hidden>↓</span></th>
                     <th scope="col">Status</th>
                     <th scope="col"><span className="sr-only">Review</span></th>
                   </tr>
@@ -276,7 +272,7 @@ export default function IncidentsPage() {
                       key={inc.id}
                       data-testid="incident-row"
                       onClick={() => setReviewing(inc)}
-                      className="group h-[74px] cursor-pointer border-b border-ui-line bg-ui-panel transition-colors last:border-0 hover:bg-ui-control [&>td]:px-3"
+                      className="group h-[74px] cursor-pointer border-b border-ui-line bg-ui-panel transition-colors last:border-0 hover:bg-ui-control [&>td]:px-3 [&>td]:py-2.5"
                     >
                       <td className="relative pl-5!">
                         {inc.status === "new" && <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-full bg-ui-danger" />}
@@ -284,19 +280,19 @@ export default function IncidentsPage() {
                         <span className="mt-1.5 block text-xs leading-4 text-ui-muted xl:hidden">
                           {[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")} / {zoneName(inc.zone_id)}
                         </span>
-                        <span className="mt-1 block text-[11px] leading-[13px] text-ui-muted xl:mt-[7px]">{[shortId(inc.id), entriesLabel(inc)].filter(Boolean).join(" · ")}</span>
+                        <span className="mt-1 block text-xs leading-4 text-ui-muted xl:mt-[7px]">{[shortId(inc.id), entriesLabel(inc)].filter(Boolean).join(" · ")}</span>
                       </td>
                       <td className="max-xl:hidden">
                         <span className="block text-sm leading-[17px]">{cameraName(inc.camera_id)}</span>
-                        {cameraCode(inc.camera_id) && <span className="mt-[7px] block text-[11px] leading-[13px] text-ui-muted">{cameraCode(inc.camera_id)}</span>}
+                        {cameraCode(inc.camera_id) && <span className="mt-[7px] block text-xs leading-4 text-ui-muted">{cameraCode(inc.camera_id)}</span>}
                       </td>
                       <td className="text-[13px] text-ui-muted max-xl:hidden">{zoneName(inc.zone_id)}</td>
                       <td className="whitespace-nowrap tabular-nums">
                         <span className="block text-sm font-medium leading-[17px]">{clockPKT(inc.occurred_at)}</span>
-                        <span className="mt-[7px] block text-[11px] leading-[13px] text-ui-muted">{dayPKT(inc.occurred_at)}</span>
+                        <span className="mt-[7px] block text-xs leading-4 text-ui-muted">{dayPKT(inc.occurred_at)}</span>
                       </td>
-                      <td><IncidentStatusBadge status={inc.status} className="group-hover:bg-ui-control-hover" /></td>
-                      <td className="w-[110px] xl:w-[150px]">
+                      <td><IncidentStatusBadge status={inc.status} /></td>
+                      <td className="w-[110px] text-right">
                         <button
                           type="button"
                           data-review-row
@@ -305,7 +301,7 @@ export default function IncidentsPage() {
                             e.stopPropagation();
                             setReviewing(inc);
                           }}
-                          className="inline-flex h-11 items-center gap-2 rounded-md px-2 text-[13px] font-medium xl:gap-10"
+                          className="inline-flex h-11 items-center gap-2 rounded-md px-2 text-[13px] font-medium"
                         >
                           Review <ArrowRight size={16} strokeWidth={1.7} className="text-ui-accent" />
                         </button>
@@ -327,12 +323,12 @@ export default function IncidentsPage() {
                         <span className="block truncate text-[13px] leading-4">{[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")}</span>
                         <span className="mt-2 block truncate text-xs leading-4 text-ui-muted">{[entriesLabel(inc), zoneName(inc.zone_id)].filter(Boolean).join(" · ")}</span>
                       </span>
-                      <IncidentStatusBadge status={inc.status} className="h-[25px]! w-[102px]! shrink-0 px-2! text-[11px]!" />
+                      <IncidentStatusBadge status={inc.status} className="shrink-0" />
                     </span>
                     <span className="mt-3.5 flex items-center justify-between gap-3">
                       <span className="tabular-nums">
                         <span className="block text-sm font-medium leading-[17px]">{clockPKT(inc.occurred_at)}</span>
-                        <span className="mt-1 block text-[11px] leading-[13px] text-ui-muted">{dayPKT(inc.occurred_at)}</span>
+                        <span className="mt-1 block text-xs leading-4 text-ui-muted">{dayPKT(inc.occurred_at)}</span>
                       </span>
                       <span className="flex items-center gap-1.5 pr-4 text-[13px] font-medium">
                         Review <ArrowRight size={16} strokeWidth={1.7} className="text-ui-accent" />
@@ -353,7 +349,7 @@ export default function IncidentsPage() {
         )}
       </div>
 
-      <div className="mt-6 flex flex-wrap justify-between gap-x-8 gap-y-2 text-[11px] text-ui-muted">
+      <div className="mt-6 flex flex-wrap justify-between gap-x-8 gap-y-2 text-xs text-ui-muted">
         <p>{state.phase === "ready" && items.length > 0 && !state.nextCursor && "End of incident history · All times UTC+05:00"}</p>
         <p className="hidden gap-x-4 xl:flex" aria-hidden>
           <span>/ Search</span>
@@ -392,17 +388,5 @@ function LoadingRows() {
         ))}
       </div>
     </div>
-  );
-}
-
-function Select({ label, value, onChange, className, children }: { label: string; value: string; onChange: (v: string) => void; className: string; children: React.ReactNode }) {
-  return (
-    <label className={`relative min-w-0 max-w-[216px] flex-1 ${className}`}>
-      <span className="sr-only">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-12 w-full cursor-pointer appearance-none truncate rounded-md bg-ui-panel pl-[13px] pr-10 text-[13px] font-medium transition-colors hover:bg-ui-control">
-        {children}
-      </select>
-      <ChevronDown size={18} strokeWidth={1.7} className="pointer-events-none absolute right-3.5 top-[15px] text-ui-muted" />
-    </label>
   );
 }

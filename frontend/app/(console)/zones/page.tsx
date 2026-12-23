@@ -32,12 +32,13 @@ function Zones() {
     return (
       <div className="flex min-h-full items-center justify-center p-4">
         {auth.status === "loading" ? (
-          <StatePanel icon={<Loader {...icon} className="animate-spin" />} title="Loading zones…" />
+          <StatePanel icon={<Loader {...icon} className="animate-spin" />} as="h1" title="Loading zones…" />
         ) : auth.status === "config-error" ? (
-          <StatePanel icon={<TriangleAlert {...icon} />} title="Zones aren’t available" body="SpectriX Ai isn’t set up on this site yet. Contact your administrator." />
+          <StatePanel icon={<TriangleAlert {...icon} />} as="h1" title="Zones aren’t available" body="SpectriX Ai isn’t set up on this site yet. Contact your administrator." />
         ) : auth.status === "signed-out" ? (
           <StatePanel
             icon={<LogIn {...icon} />}
+            as="h1"
             title="Sign in to view zones"
             body="Use your operator account to see the restricted areas of each camera."
             action={
@@ -47,7 +48,7 @@ function Zones() {
             }
           />
         ) : (
-          <StatePanel icon={<VideoOff {...icon} />} title="No monitored camera" body="Ask your administrator to connect a camera. Its restricted zones will appear here." />
+          <StatePanel icon={<VideoOff {...icon} />} as="h1" title="No monitored camera" body="Ask your administrator to connect a camera. Its restricted zones will appear here." />
         )}
       </div>
     );
@@ -64,13 +65,13 @@ function Zones() {
     <>
       <ZoneList camera={MONITORED_CAMERA} canEdit={canEdit} role={auth.role} />
       {others.length > 0 && (
-        <section className="mx-auto max-w-5xl px-4 pb-8 sm:px-7" aria-label="Phone and laptop cameras">
-          <h2 className="text-[15px] font-semibold">Phone and laptop cameras</h2>
+        <section className="px-4 pb-6 sm:px-7 sm:pb-7" aria-label="Phone and laptop cameras">
+          <h2 className="text-[17px] font-semibold leading-[21px]">Phone and laptop cameras</h2>
           <p className="mt-1.5 text-xs text-ui-muted">Zones for cameras shared from the dashboard. Start monitoring with the camera shared to get a picture to draw on.</p>
           <ul className="mt-3 flex flex-wrap gap-2.5">
             {others.map((c) => (
               <li key={c.id}>
-                <Link href={`/zones?camera=${c.id}`} className="flex h-10 items-center rounded-md bg-ui-control px-3.5 text-xs font-medium text-ui-text transition-colors hover:bg-ui-control-hover">
+                <Link href={`/zones?camera=${c.id}`} className="flex h-11 items-center rounded-md bg-ui-control px-4 text-[13px] font-medium text-ui-text transition-colors hover:bg-ui-control-hover">
                   {c.name}
                 </Link>
               </li>

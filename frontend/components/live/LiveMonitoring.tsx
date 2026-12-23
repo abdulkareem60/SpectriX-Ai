@@ -15,6 +15,8 @@ import {
 } from "livekit-client";
 import { Camera, CameraOff, Loader, Play, Square } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import Select from "@/components/Select";
+import { quietButton, solidButton } from "@/components/StatePanel";
 import { setLiveMonitored, setPeopleNow, usePeopleNow } from "@/lib/liveStatus";
 import { countPeople, type PeopleNow } from "@/lib/peopleCount";
 import { useNow } from "@/lib/time";
@@ -82,8 +84,6 @@ const toneFor: Record<string, string> = {
   limit: "text-ui-warn",
   off: "text-ui-muted",
 };
-const button =
-  "inline-flex h-10 items-center gap-2 rounded-md px-3.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function LiveMonitoring() {
   const { state: auth, getToken } = useAuth();
@@ -213,28 +213,35 @@ export default function LiveMonitoring() {
   const on = !["off", "failed", "limit"].includes(st);
 
   return (
-    <section className="mb-7 rounded-[10px] border border-ui-line bg-ui-panel p-4 sm:p-5" aria-label="Live monitoring with phone and laptop cameras">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="mr-auto min-w-0">
+    <section className="min-w-0 rounded-[10px] border border-ui-line bg-ui-panel p-4 sm:p-5" aria-label="Live monitoring with phone and laptop cameras">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
           <h2 className="text-[17px] font-semibold leading-[21px]">Live cameras</h2>
           <p className={`mt-2 flex items-center gap-2 text-xs ${toneFor[st] ?? "text-ui-muted"}`} role="status" data-testid="live-session">
             {st === "starting" || st === "stopping" ? <Loader size={14} className="animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
             {session ? session.text : "Checking live monitoring…"}
           </p>
-          {link !== "connected" && (
+          {link !== "connected" && !(link === "disconnected" && note) && (
             <p className="mt-1.5 text-xs text-ui-warn" role="status">
               {link === "connecting" ? "Connecting to live video…" : link === "reconnecting" ? "Connection to live video dropped. Reconnecting…" : "Live video disconnected. Reload the page to join again."}
             </p>
           )}
         </div>
-        <button type="button" onClick={act(startSession)} disabled={busy || on} className={`${button} bg-ui-solid text-ui-on-solid hover:opacity-90`}>
-          <Play size={15} /> Start monitoring
-        </button>
-        <button type="button" onClick={act(stopSession)} disabled={busy || !on || st === "stopping"} className={`${button} bg-ui-control text-ui-text hover:bg-ui-control-hover`}>
-          <Square size={14} /> Stop monitoring
-        </button>
+        <div className="flex gap-2.5 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2">
+          <button type="button" onClick={act(startSession)} disabled={busy || on} className={solidButton}>
+            <Play size={15} /> Start monitoring
+          </button>
+          <button type="button" onClick={act(stopSession)} disabled={busy || !on || st === "stopping"} className={quietButton}>
+            <Square size={14} /> Stop monitoring
+          </button>
+        </div>
       </div>
-      {note && <p className="mt-3 text-xs text-ui-danger-text" role="alert">{note}</p>}
+      {note && (
+        <p className="mt-3 rounded-md bg-ui-danger-bg px-3.5 py-2.5 text-xs leading-5 text-ui-danger-text" role="alert">
+          {note}
+          {link === "disconnected" && !note.includes("Reload") && " Reload the page to join live video again."}
+        </p>
+      )}
 
       <ShareCamera />
 
@@ -453,31 +460,25 @@ function ShareCamera() {
   if (!LIVE_CAMERAS.length) return null;
   return (
     <div className="mt-4 rounded-lg bg-ui-page p-3 sm:p-4">
-      <p className="text-xs font-semibold">Share this device’s camera</p>
+      <h3 className="text-[13px] font-semibold">Share this device’s camera</h3>
       <div className="mt-2.5 flex flex-wrap items-end gap-2.5">
-        <label className="flex flex-col gap-1 text-[11px] text-ui-muted">
-          Send as
-          <select value={camera} onChange={(e) => setCamera(e.target.value)} disabled={!!sharing} className="h-10 rounded-md border border-ui-line bg-ui-panel px-2.5 text-xs text-ui-text">
-            {LIVE_CAMERAS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.area})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-[11px] text-ui-muted">
-          Camera
-          <select value={facing} onChange={(e) => setFacing(e.target.value as "user" | "environment")} disabled={!!sharing} className="h-10 rounded-md border border-ui-line bg-ui-panel px-2.5 text-xs text-ui-text">
-            <option value="user">Front or laptop camera</option>
-            <option value="environment">Back camera (phone)</option>
-          </select>
-        </label>
+        <Select label="Send as" labelled onCard value={camera} onChange={setCamera} disabled={!!sharing} className="max-sm:w-full sm:w-[210px]">
+          {LIVE_CAMERAS.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({c.area})
+            </option>
+          ))}
+        </Select>
+        <Select label="Camera" labelled onCard value={facing} onChange={setFacing} disabled={!!sharing} className="max-sm:w-full sm:w-[210px]">
+          <option value="user">Front or laptop camera</option>
+          <option value="environment">Back camera (phone)</option>
+        </Select>
         {sharing ? (
-          <button type="button" onClick={() => void stop()} className={`${button} bg-ui-control text-ui-text hover:bg-ui-control-hover`}>
+          <button type="button" onClick={() => void stop()} className={quietButton}>
             <CameraOff size={15} /> Stop sharing
           </button>
         ) : (
-          <button type="button" onClick={() => void start()} disabled={busy || !camera} className={`${button} bg-ui-solid text-ui-on-solid hover:opacity-90`}>
+          <button type="button" onClick={() => void start()} disabled={busy || !camera} className={`${solidButton} max-sm:w-full`}>
             {busy ? <Loader size={15} className="animate-spin" /> : <Camera size={15} />} Share
           </button>
         )}

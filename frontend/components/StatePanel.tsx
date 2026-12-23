@@ -6,14 +6,16 @@ interface Props {
   testId?: string;
   /** For narrow cards. */
   compact?: boolean;
+  /** The title's element: "h1" when the state replaces the whole page. */
+  as?: "p" | "h1";
 }
 
 /** The one layout for empty, signed-out, unavailable and error states. */
-export default function StatePanel({ icon, title, body, action, testId, compact = false }: Props) {
+export default function StatePanel({ icon, title, body, action, testId, compact = false, as: Title = "p" }: Props) {
   return (
     <div data-testid={testId} role="status" className={`flex flex-col items-center justify-center text-center ${compact ? "p-4" : "p-6"}`}>
       <span className="text-ui-muted">{icon}</span>
-      <p className={`font-semibold ${compact ? "mt-3 text-sm" : "mt-6 text-lg sm:text-xl"}`}>{title}</p>
+      <Title className={`font-semibold ${compact ? "mt-3 text-sm" : "mt-6 text-lg sm:text-xl"}`}>{title}</Title>
       {body && <p className={`max-w-md leading-5 text-ui-muted ${compact ? "mt-1.5 text-xs" : "mt-2.5 text-[13px]"}`}>{body}</p>}
       {action && <div className={`flex flex-wrap justify-center gap-2.5 ${compact ? "mt-4" : "mt-7"}`}>{action}</div>}
     </div>

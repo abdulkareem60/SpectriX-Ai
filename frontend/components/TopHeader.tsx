@@ -24,14 +24,14 @@ export default function TopHeader() {
       <Link href="/" className="flex h-11 items-center xl:hidden">
         <Logo className="text-[22px]" />
       </Link>
-      <span className="absolute bottom-3 left-4 max-w-[60%] truncate text-xs text-ui-muted md:static md:ml-6 md:text-sm md:font-medium md:text-ui-text xl:ml-0">{SITE_NAME}</span>
-      <span className="mx-3 hidden h-7 w-px bg-ui-line md:block" />
+      <span className="absolute bottom-3 left-4 max-w-[55%] truncate text-xs text-ui-muted md:static md:ml-6 md:max-w-none md:text-sm md:font-medium md:text-ui-text xl:ml-0">{SITE_NAME}</span>
+      <span className="mx-3 hidden h-7 w-px shrink-0 bg-ui-line md:block" />
       <span className="absolute bottom-3 right-4 flex md:static">
         <SystemStatus />
       </span>
 
-      <div className="ml-auto flex items-center gap-1 md:gap-4">
-        <span className="hidden text-[11px] font-medium uppercase text-ui-muted lg:block">{now ? dayPKT(now) : ""}</span>
+      <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-3 lg:gap-4">
+        <span className="hidden text-xs font-medium uppercase text-ui-muted lg:block">{now ? dayPKT(now) : ""}</span>
         <Link
           href="/incidents"
           aria-label={hasNew ? `${newCount} new incidents` : "Incidents"}
@@ -94,16 +94,17 @@ function AccountMenu({ name, email, role }: { name: string; email: string | null
         className="flex h-11 items-center gap-3 rounded-md px-2 text-left transition-colors hover:bg-ui-control"
         data-testid="signed-in-user"
       >
-        <span className="hidden md:block">
+        <span className="hidden lg:block">
           <span className="block max-w-44 truncate text-[13px] font-medium leading-4">{name}</span>
-          <span className="mt-1 block text-[11px] leading-[13px] text-ui-muted">{(role && ROLES[role]) || "No role assigned"}</span>
+          <span className="mt-1 block text-xs leading-4 text-ui-muted">{(role && ROLES[role]) || "No role assigned"}</span>
         </span>
-        <span className="flex size-7 items-center justify-center rounded-full bg-ui-active text-xs font-semibold uppercase text-ui-accent md:hidden">{name[0]}</span>
-        <ChevronDown size={18} strokeWidth={1.7} className="text-ui-muted max-md:hidden" />
+        <span className="flex size-7 items-center justify-center rounded-full bg-ui-active text-xs font-semibold uppercase text-ui-accent lg:hidden">{name[0]}</span>
+        <ChevronDown size={18} strokeWidth={1.7} className="text-ui-muted max-lg:hidden" />
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-30 w-60 rounded-lg border border-ui-line bg-ui-panel p-1.5 shadow-xl">
-          <p className="truncate px-3 py-2 text-[11px] text-ui-muted">{email ?? name}</p>
+          <p className="truncate px-3 pt-2 text-xs font-medium">{email ?? name}</p>
+          <p className="px-3 pb-2 pt-1 text-xs text-ui-muted">{(role && ROLES[role]) || "No role assigned"}</p>
           <Link href="/settings" onClick={() => setOpen(false)} className={item}>
             <Settings2 size={16} strokeWidth={1.7} /> Settings
           </Link>

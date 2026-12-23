@@ -10,7 +10,7 @@ export default function CameraUnavailable({ onRetry }: { onRetry?: () => void })
       body={onRetry ? undefined : "Reconnecting automatically…"}
       action={
         onRetry && (
-          <button type="button" onClick={onRetry} className="relative z-10 h-9 rounded-md bg-ui-control px-4 text-xs font-medium text-ui-text hover:bg-ui-control-hover">
+          <button type="button" onClick={onRetry} className="relative z-10 h-9 max-sm:h-11 rounded-md bg-ui-control px-4 text-xs font-medium text-ui-text hover:bg-ui-control-hover">
             Try again
           </button>
         )

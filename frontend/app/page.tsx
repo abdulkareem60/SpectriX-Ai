@@ -39,11 +39,11 @@ function Hero() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
         >
-          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-1.5 text-sm text-fg2">
-            <span className="h-2 w-2 rounded-full bg-teal" />
+          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs text-fg2 sm:text-sm">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-teal" />
             AI-assisted surveillance and safety monitoring
           </span>
-          <h1 className="mt-6 text-5xl font-semibold tracking-tight sm:text-6xl lg:text-7xl">
+          <h1 className="mt-6 text-balance text-[42px] font-semibold leading-[1.08] tracking-tight sm:text-6xl lg:text-7xl">
             Know when someone enters a <span className="text-brand">restricted zone.</span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-fg2">
@@ -308,16 +308,16 @@ function Footer() {
           <Logo />
           <p className="mt-3 max-w-xs text-sm text-fg2">AI-assisted surveillance and safety monitoring.</p>
         </div>
-        <ul className="flex flex-wrap gap-x-6 gap-y-3 text-sm text-fg2">
+        <ul className="flex flex-wrap gap-x-6 text-sm text-fg2 max-sm:grid max-sm:grid-cols-2">
           {footerLinks.map(([label, href]) => (
             <li key={label}>
-              <a href={href} className="hover:text-fg">
+              <a href={href} className="inline-flex h-11 items-center hover:text-fg">
                 {label}
               </a>
             </li>
           ))}
           <li>
-            <Link href="/login" className="hover:text-fg">
+            <Link href="/login" className="inline-flex h-11 items-center hover:text-fg">
               Operator sign in
             </Link>
           </li>

@@ -7,7 +7,7 @@ import { ChevronRight, CircleHelp, Ellipsis, X } from "lucide-react";
 import { DASHBOARD, INCIDENTS, MORE_ITEMS, type NavItem, ZONES, isActive } from "./navigation";
 import { useConsoleData } from "./console/ConsoleData";
 
-const item = "relative flex h-14 flex-1 flex-col items-center justify-center gap-1.5 rounded-lg text-[11px] font-medium transition-colors";
+const item = "relative flex h-14 flex-1 flex-col items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors";
 
 /** Phone navigation: three main pages, and "More" for the rest. */
 export default function BottomNav({ onHelp }: { onHelp: () => void }) {
@@ -22,11 +22,11 @@ export default function BottomNav({ onHelp }: { onHelp: () => void }) {
       {[DASHBOARD, INCIDENTS, ZONES].map(({ label, href, icon: Icon }) => {
         const active = isActive(pathname, href);
         return (
-          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`${item} ${active ? "text-ui-accent" : "text-ui-muted hover:text-ui-text"}`}>
+          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`${item} ${active ? "bg-ui-active text-ui-accent" : "text-ui-muted hover:text-ui-text"}`}>
             <Icon size={20} strokeWidth={1.7} />
             {label}
             {href === "/incidents" && newCount && newCount !== "0" && (
-              <span className="absolute left-1/2 top-0.5 ml-2 rounded-[5px] bg-ui-danger-pill px-1 text-[10px] font-semibold leading-4 text-ui-danger">
+              <span className="absolute left-1/2 top-0.5 ml-2 rounded-[5px] bg-ui-danger-pill px-1 text-[11px] font-semibold leading-4 text-ui-danger">
                 {newCount}
                 <span className="sr-only"> new</span>
               </span>

@@ -14,7 +14,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { useAuth } from "@/components/AuthProvider";
 
 const input =
-  "w-full rounded-xl border border-slate-200 bg-white/70 py-3 pl-11 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-ui-accent focus:ring-4 focus:ring-ui-accent/15 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500";
+  "h-12 w-full rounded-xl border border-slate-300 bg-white pl-11 pr-4 text-base text-slate-900 outline-none transition focus:border-ui-accent focus:ring-4 focus:ring-ui-accent/25 aria-invalid:border-ui-danger sm:text-sm dark:border-white/15 dark:bg-white/5 dark:text-white";
 
 function signInMessage(err: unknown): string {
   if (err instanceof FirebaseError) {
@@ -74,16 +74,16 @@ export default function LoginPage() {
           </div>
 
           <div className="flex flex-1 items-center justify-center py-8">
-            <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white/80 p-8 shadow-2xl shadow-slate-200/60 backdrop-blur-xl dark:border-white/10 dark:bg-ui-side/90 dark:shadow-black/40 sm:p-10">
+            <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white/80 p-6 shadow-2xl shadow-slate-200/60 backdrop-blur-xl dark:border-white/10 dark:bg-ui-side/90 dark:shadow-black/40 sm:p-10">
               <div className="flex items-start justify-between gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">Operator sign in</h1>
               </div>
-              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
                 Use the account your administrator created for you.
               </p>
 
               {state.status === "config-error" ? (
-                <p role="alert" className="mt-8 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-500">
+                <p role="alert" className="mt-8 rounded-xl border border-ui-danger-line bg-ui-danger-bg px-4 py-3 text-sm text-ui-danger-text">
                   Sign-in isn’t available right now. Contact your administrator.
                 </p>
               ) : state.status === "signed-in" ? (
@@ -109,42 +109,50 @@ export default function LoginPage() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="mt-8 space-y-4" noValidate>
-                  <div className="relative">
-                    <Mail className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="email"
-                      placeholder="Email address"
-                      aria-label="Email address"
-                      autoComplete="username"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className={input}
-                    />
+                  <div>
+                    <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">Email address</label>
+                    <div className="relative">
+                      <Mail aria-hidden className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
+                      <input
+                        id="login-email"
+                        type="email"
+                        aria-invalid={!!error}
+                        aria-describedby={error ? "login-error" : undefined}
+                        autoComplete="username"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className={input}
+                      />
+                    </div>
                   </div>
 
-                  <div className="relative">
-                    <Lock className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type={showPw ? "text" : "password"}
-                      placeholder="Password"
-                      aria-label="Password"
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className={`${input} pr-11`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPw((s) => !s)}
-                      aria-label={showPw ? "Hide password" : "Show password"}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-ui-accent"
-                    >
-                      {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                  <div>
+                    <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium">Password</label>
+                    <div className="relative">
+                      <Lock aria-hidden className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
+                      <input
+                        id="login-password"
+                        type={showPw ? "text" : "password"}
+                        aria-invalid={!!error}
+                        aria-describedby={error ? "login-error" : undefined}
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className={`${input} pr-12`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPw((s) => !s)}
+                        aria-label={showPw ? "Hide password" : "Show password"}
+                        className="absolute right-0.5 top-0.5 flex size-11 items-center justify-center rounded-lg text-slate-500 transition hover:text-ui-accent dark:text-slate-400"
+                      >
+                        {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   {error && (
-                    <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-500">
+                    <div id="login-error" role="alert" className="rounded-xl border border-ui-danger-line bg-ui-danger-bg px-4 py-3 text-sm text-ui-danger-text">
                       {error}
                     </div>
                   )}
@@ -166,7 +174,7 @@ export default function LoginPage() {
                 </form>
               )}
 
-              <p className="mt-7 text-center text-sm text-slate-500 dark:text-slate-400">
+              <p className="mt-7 text-center text-sm text-slate-600 dark:text-slate-400">
                 No account? Ask your SpectriX Ai administrator.
               </p>
             </div>

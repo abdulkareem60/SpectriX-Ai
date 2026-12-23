@@ -116,7 +116,7 @@ export default function CameraPreviewCard({ onState, onRetryLive, ...card }: Fee
       aside={
         card.expanded &&
         onRetryLive && (
-          <button type="button" onClick={onRetryLive} className="h-8 rounded bg-ui-control px-3 text-[11px] font-medium text-ui-text transition-colors hover:bg-ui-control-hover max-sm:h-11">
+          <button type="button" onClick={onRetryLive} className="h-8 rounded bg-ui-control px-3 text-xs font-medium text-ui-text transition-colors hover:bg-ui-control-hover max-sm:h-11">
             Try live video
           </button>
         )

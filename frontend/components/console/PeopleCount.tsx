@@ -25,7 +25,7 @@ export default function PeopleCount({ live, detection, cameraId }: { live: LiveS
   const zones = today.phase === "ready" ? today.zones : [];
 
   return (
-    <section aria-label="People count" data-testid="people-count" className="mb-7 rounded-[10px] border border-ui-line bg-ui-panel p-4 sm:p-5">
+    <section aria-label="People count" data-testid="people-count" className="rounded-[10px] border border-ui-line bg-ui-panel p-4 sm:p-5">
       <h2 className="text-[17px] font-semibold leading-[21px]">People count</h2>
       <dl className="mt-4 grid gap-5 sm:grid-cols-2">
         <div className="flex gap-4">
@@ -34,7 +34,7 @@ export default function PeopleCount({ live, detection, cameraId }: { live: LiveS
           </dd>
           <dt className="text-[13px] font-medium leading-4">
             Inside restricted zones now
-            <span className="mt-[7px] block text-[11px] font-normal leading-[15px] text-ui-muted">
+            <span className="mt-[7px] block text-xs font-normal leading-[15px] text-ui-muted">
               {!cameras.length
                 ? "No camera is being monitored"
                 : !zoned.length
@@ -49,7 +49,7 @@ export default function PeopleCount({ live, detection, cameraId }: { live: LiveS
           </dd>
           <dt className="text-[13px] font-medium leading-4">
             Entries today
-            <span className="mt-[7px] block text-[11px] font-normal leading-[15px] text-ui-muted">
+            <span className="mt-[7px] block text-xs font-normal leading-[15px] text-ui-muted">
               {today.phase === "loading" ? "Loading…" : today.phase === "error" ? today.error.message : "Since midnight. Someone who enters twice counts twice."}
             </span>
             {today.phase === "error" && (
@@ -73,7 +73,7 @@ export default function PeopleCount({ live, detection, cameraId }: { live: LiveS
         </ul>
       )}
       {zones.length > SHOWN_ZONES && (
-        <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="mt-1 h-9 text-[11px] font-medium text-ui-accent max-sm:h-11">
+        <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="mt-1 h-9 text-xs font-medium text-ui-accent max-sm:h-11">
           {all ? "Show fewer zones" : `Show all ${zones.length} zones`}
         </button>
       )}

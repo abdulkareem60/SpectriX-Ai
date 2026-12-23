@@ -40,7 +40,7 @@ export default function HelpDialog({ open, onClose }: { open: boolean; onClose: 
           Single-key shortcuts
           <span className={enabled ? "text-ui-ok" : "text-ui-muted"}>{enabled ? "On" : "Off"}</span>
         </button>
-        <p className="mt-3 text-[11px] leading-[19px] text-ui-muted">
+        <p className="mt-3 text-xs leading-[19px] text-ui-muted">
           Motion follows your device settings. A detection is a possible incident until someone reviews it.
         </p>
       </div>
@@ -52,7 +52,7 @@ function Keys({ title, keys }: { title: string; keys: [string, string][] }) {
   return (
     <>
       <h3 className="mt-4 text-xs font-semibold text-ui-muted">{title}</h3>
-      <dl className="mt-2 grid grid-cols-[72px_1fr] gap-y-2 text-xs">
+      <dl className="mt-2 grid grid-cols-[84px_1fr] gap-y-2 text-xs">
         {keys.map(([key, what]) => (
           <div key={key} className="contents">
             <dt>

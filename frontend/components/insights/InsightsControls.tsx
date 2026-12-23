@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ListFilter, X } from "lucide-react";
+import { ListFilter, X } from "lucide-react";
 import Dialog, { CloseButton } from "../console/Dialog";
+import Select from "../Select";
 import { quietButton, solidButton } from "../StatePanel";
 import { cameraName, zoneName } from "@/lib/cameras";
 import { dayFromInput, dayToInput, type Period } from "@/lib/insights";
@@ -37,17 +38,13 @@ export function Segmented<K extends string>({ label, choices, value, onChange, c
 /** The phone form of a segmented control. */
 export function SelectBox<K extends string>({ label, choices, value, onChange, className = "" }: { label: string; choices: Choice<K>[]; value: K; onChange: (k: K) => void; className?: string }) {
   return (
-    <label className={`relative block ${className}`}>
-      <span className="sr-only">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value as K)} className="h-11 w-full cursor-pointer appearance-none rounded-lg border border-ui-line bg-ui-control pl-3 pr-10 text-[13px] font-medium">
-        {choices.map((c) => (
-          <option key={c.key} value={c.key}>
-            {c.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={18} strokeWidth={1.7} className="pointer-events-none absolute right-3 top-3 text-ui-muted" />
-    </label>
+    <Select label={label} value={value} onChange={onChange} className={className}>
+      {choices.map((c) => (
+        <option key={c.key} value={c.key}>
+          {c.label}
+        </option>
+      ))}
+    </Select>
   );
 }
 
@@ -92,7 +89,7 @@ export function FilterButton({ onClick, count, className = "" }: { onClick: () =
 }
 
 const option = (on: boolean) =>
-  `flex h-11 items-center justify-center rounded-md px-3 text-center text-[13px] transition-colors ${on ? "bg-ui-active font-medium text-ui-accent ring-1 ring-ui-accent" : "bg-ui-control hover:bg-ui-control-hover"}`;
+  `flex min-h-11 min-w-0 items-center justify-center rounded-md px-3 py-1.5 text-center text-[13px] leading-[18px] transition-colors ${on ? "bg-ui-active font-medium text-ui-accent ring-1 ring-ui-accent" : "bg-ui-control hover:bg-ui-control-hover"}`;
 
 /** Camera and zone filter. Choices apply when the operator presses Show. */
 export function ScopeFilterDialog({ open, onClose, filters, onApply, cameras, zones }: { open: boolean; onClose: () => void; filters: ScopeFilters; onApply: (f: ScopeFilters) => void; cameras: string[]; zones: string[] }) {
@@ -114,7 +111,7 @@ function ScopeFilterBody({ onClose, filters, onApply, cameras, zones }: { onClos
         </button>
         {values.map((v) => (
           <button key={v} type="button" aria-pressed={current === v} onClick={() => set(v)} className={option(current === v)}>
-            <span className="truncate">{name(v)}</span>
+            <span className="min-w-0 break-words">{name(v)}</span>
           </button>
         ))}
       </div>

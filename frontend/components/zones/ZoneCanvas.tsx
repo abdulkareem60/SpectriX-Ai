@@ -10,7 +10,7 @@ const svgPoints = (pts: ZonePoint[]) => pts.map((p) => `${p.x * 100},${p.y * 100
 const centre = (pts: ZonePoint[]): ZonePoint => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length });
 const ZOOMS = [1, 1.5, 2, 3, 4];
 
-const tag = "absolute z-[3] whitespace-nowrap rounded bg-[#0b1017] text-[11px] font-medium text-ui-accent";
+const tag = "absolute z-[3] whitespace-nowrap rounded bg-[#0b1017] text-xs font-medium text-ui-accent";
 
 interface Props {
   image: string | null;
@@ -184,7 +184,7 @@ export default function ZoneCanvas(p: Props) {
                     }
                     move(i, at(e));
                   }}
-                  className={`absolute flex size-[19px] -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border-2 border-[#65d9e8] bg-white text-[10px] font-semibold text-[#0b1017] after:absolute after:-inset-3.5 after:rounded-full ${active ? "after:border-2 after:border-[#65d9e8] after:bg-[#65d9e8]/15" : ""} ${closes ? "cursor-pointer" : "cursor-move"}`}
+                  className={`absolute flex size-[19px] -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border-2 border-[#65d9e8] bg-white text-[11px] font-semibold text-[#0b1017] after:absolute after:-inset-3.5 after:rounded-full ${active ? "after:border-2 after:border-[#65d9e8] after:bg-[#65d9e8]/15" : ""} ${closes ? "cursor-pointer" : "cursor-move"}`}
                   style={{ left: percent(pt.x), top: percent(pt.y), zIndex: p.selected === i ? 5 : 4 }}
                 >
                   {i + 1}
@@ -219,4 +219,4 @@ export default function ZoneCanvas(p: Props) {
   );
 }
 
-const zoomButton = "flex h-[42px] min-w-[42px] items-center justify-center rounded bg-ui-control px-3 transition-colors hover:bg-ui-control-hover disabled:opacity-45";
+const zoomButton = "flex h-11 min-w-11 items-center justify-center rounded bg-ui-control px-3 transition-colors hover:bg-ui-control-hover disabled:opacity-45";

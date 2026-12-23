@@ -363,7 +363,7 @@ export default function LiveCameraTile({ live, showPeople = true, showZones = tr
         <FeedMessage
           icon={<LogIn size={26} strokeWidth={1.4} />}
           title="Sign in to view this camera"
-          action={<Link href="/login" className="relative z-10 inline-flex h-9 items-center rounded-md bg-ui-solid px-4 text-xs font-semibold text-ui-on-solid">Sign in</Link>}
+          action={<Link href="/login" className="relative z-10 inline-flex h-9 max-sm:h-11 items-center rounded-md bg-ui-solid px-4 text-xs font-semibold text-ui-on-solid">Sign in</Link>}
         />
       </FeedCard>
     );
@@ -402,7 +402,7 @@ export default function LiveCameraTile({ live, showPeople = true, showZones = tr
               <select
                 value={mode}
                 onChange={(e) => setMode(e.target.value as Mode)}
-                className="h-8 cursor-pointer rounded bg-ui-control px-2 text-[11px] text-ui-muted transition-colors hover:text-ui-text max-sm:h-11"
+                className="h-8 cursor-pointer rounded bg-ui-control px-2 text-xs text-ui-muted transition-colors hover:text-ui-text max-sm:h-11"
                 data-testid="live-mode"
               >
                 <option value="aligned">Precise overlays</option>

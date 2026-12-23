@@ -56,7 +56,7 @@ export default function IncidentFiltersDialog({ open, onClose, filters, onChange
       <div className="relative p-5 pb-3.5" data-testid="incident-filters">
         <CloseButton onClick={onClose} />
         <h2 className="pr-14 text-[22px] font-semibold leading-8">Filter incidents</h2>
-        <p className="mt-1 pr-14 text-[11px] leading-4 text-ui-muted">
+        <p className="mt-1 pr-14 text-xs leading-4 text-ui-muted">
           Results update as you choose filters.
           <span className="hidden md:inline">
             <br />
@@ -100,14 +100,14 @@ export default function IncidentFiltersDialog({ open, onClose, filters, onChange
           <button
             type="button"
             onClick={() => onChange({})}
-            className="h-11 min-w-[110px] rounded-md bg-ui-control px-3 text-left text-[13px] font-medium transition-colors hover:bg-ui-control-hover"
+            className="h-11 min-w-[110px] rounded-md bg-ui-control px-4 text-[13px] font-medium transition-colors hover:bg-ui-control-hover"
           >
             Clear all
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="h-11 min-w-40 rounded-md bg-ui-solid px-3 text-left text-[13px] font-medium text-ui-on-solid transition-[filter] hover:brightness-110"
+            className="h-11 min-w-40 rounded-md bg-ui-solid px-4 text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110"
           >
             <span aria-live="polite">{resultText}</span>
           </button>
@@ -129,9 +129,9 @@ function Group({ legend, columns, children }: { legend: string; columns: string;
 /** A radio button drawn as a chip: arrow keys move inside the group, like any radio group. */
 function Choice({ name, checked, onChange, small, children }: { name: string; checked: boolean; onChange: () => void; small?: boolean; children: React.ReactNode }) {
   return (
-    <label className="relative flex min-h-11 cursor-pointer items-center rounded-md bg-ui-control px-2.5 py-1.5 transition-colors md:px-3 hover:bg-ui-control-hover has-checked:shadow-[inset_0_0_0_2px_var(--ui-accent)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ui-accent">
+    <label className="relative flex min-h-11 cursor-pointer items-center rounded-md bg-ui-control px-2 py-1.5 transition-colors md:px-3 hover:bg-ui-control-hover has-checked:shadow-[inset_0_0_0_2px_var(--ui-accent)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ui-accent">
       <input type="radio" name={name} checked={checked} onChange={onChange} className="sr-only" />
-      <span className={`min-w-0 break-words font-medium ${small ? "text-[11px] max-md:tracking-tight" : "text-xs"}`}>{children}</span>
+      <span className={`min-w-0 break-words font-medium ${small ? "text-xs max-md:text-[11px] max-md:tracking-tighter" : "text-xs"}`}>{children}</span>
     </label>
   );
 }

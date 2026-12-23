@@ -17,7 +17,7 @@ export default function Logo({ className = "text-2xl" }: { className?: string })
       <LogoMark className="size-[1.333em] shrink-0" />
       <span aria-hidden className="flex items-start">
         <span className="leading-[1.2]">SpectriX</span>
-        <span className="ml-[0.5em] mt-[0.46em] text-[0.5em] leading-none tracking-normal text-[#0b7f92] dark:text-[#5cd6e6]">Ai</span>
+        <span className="ml-[0.5em] mt-[0.46em] text-[0.5em] leading-none tracking-normal text-[#0a6c7e] dark:text-[#5cd6e6]">Ai</span>
       </span>
     </span>
   );

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Check } from "lucide-react";
 import { useAuth } from "../AuthProvider";
 import { EvidenceImage } from "../EvidenceImage";
-import { ReviewOutcomeLabel } from "../IncidentBadges";
+import { IncidentStatusBadge, ReviewOutcomeLabel } from "../IncidentBadges";
 import Dialog, { CloseButton } from "./Dialog";
 import { acknowledgeIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
@@ -23,7 +23,7 @@ interface Props {
 
 export default function IncidentReviewDialog({ incident, onClose, onUpdated }: Props) {
   return (
-    <Dialog open={!!incident} onClose={onClose} label="Incident review" className="w-[358px] bg-ui-side! lg:w-[1040px]">
+    <Dialog open={!!incident} onClose={onClose} label="Incident review" className="w-[358px] bg-ui-side! md:w-[620px] lg:w-[1040px]">
       {incident && <Review key={incident.id} incident={incident} onClose={onClose} onUpdated={onUpdated} />}
     </Dialog>
   );
@@ -58,17 +58,14 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
       <CloseButton onClick={onClose} className="absolute right-3.5 top-3.5" />
       <p className="text-xs font-medium leading-[18px] text-ui-muted">{shortId(incident.id)}</p>
       <h2 className="mt-3 pr-12 text-[22px] font-semibold leading-8 lg:text-[26px] lg:leading-[38px]">{eventLabel(incident.event_type)}</h2>
-      <p
-        className={`mt-2.5 inline-flex h-[26px] min-w-[135px] items-center rounded px-2.5 text-xs font-medium ${acknowledged ? "bg-ui-ok-bg text-ui-ok" : "bg-ui-danger-bg text-ui-text"}`}
-        data-testid="review-status"
-      >
-        {acknowledged ? "Acknowledged" : "New"}
+      <p className="mt-2.5" data-testid="review-status">
+        <IncidentStatusBadge status={incident.status} />
       </p>
 
-      <div className="mt-6 grid gap-x-8 lg:mt-9 lg:grid-cols-[640px_1fr] lg:grid-rows-[auto_1fr]">
+      <div className="mt-6 grid gap-x-8 lg:grid-cols-[640px_1fr] lg:grid-rows-[auto_1fr]">
         <div className="lg:row-span-2">
           <EvidenceImage key={shown?.uri ?? "none"} uri={shown?.uri ?? null} />
-          <p className="mt-3 text-[11px] leading-4 text-ui-muted">
+          <p className="mt-3 text-xs leading-4 text-ui-muted">
             Captured snapshot{pictures.length > 1 && shown?.captured_at ? ` at ${clockPKT(shown.captured_at)}` : ""} · not live video
           </p>
           {pictures.length > 1 && (
@@ -102,7 +99,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
               </Detail>
             )}
           </dl>
-          <p className="mt-4 text-[11px] leading-[18px] text-ui-muted">
+          <p className="mt-4 text-xs leading-[18px] text-ui-muted">
             Detection confidence {Math.round(incident.detection_score * 100)}%
             <br />
             <ReviewOutcomeLabel outcome={incident.review_outcome} />
@@ -112,7 +109,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
         <div className="order-last mt-6 max-lg:sticky max-lg:bottom-0 max-lg:-mx-5 max-lg:-mb-5 max-lg:bg-ui-side max-lg:px-5 max-lg:pb-5 max-lg:pt-3 lg:order-none">
           <h3 className="hidden text-xs leading-[18px] text-ui-muted lg:block">Response</h3>
           {acknowledged ? (
-            <p className="flex h-11 items-center gap-2 rounded-md bg-ui-control px-3.5 text-[13px] font-semibold text-ui-ok lg:mt-2.5 lg:h-12" role="status">
+            <p className="flex h-11 items-center gap-2 rounded-md bg-ui-control px-3.5 text-[13px] font-semibold text-ui-ok lg:mt-2.5" role="status">
               <Check size={16} /> Acknowledged
             </p>
           ) : (
@@ -120,13 +117,13 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
               type="submit"
               disabled={busy}
               data-testid="acknowledge"
-              className="flex h-11 w-full items-center justify-center rounded-md bg-ui-solid px-3.5 text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:cursor-wait disabled:opacity-60 lg:mt-2.5 lg:h-12 lg:justify-start"
+              className="flex h-11 w-full items-center justify-center rounded-md bg-ui-solid px-3.5 text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:cursor-wait disabled:opacity-60 lg:mt-2.5"
             >
               {busy ? "Acknowledging…" : "Acknowledge incident"}
             </button>
           )}
-          {error && <p role="alert" className="mt-2 text-[11px] leading-4 text-ui-danger">{error}</p>}
-          <p className="mt-4 hidden text-[11px] leading-[21px] text-ui-muted lg:block">
+          {error && <p role="alert" className="mt-2 text-xs leading-4 text-ui-danger">{error}</p>}
+          <p className="mt-4 hidden text-xs leading-[21px] text-ui-muted lg:block">
             {acknowledged ? (
               <>
                 {incident.acknowledged_by && incident.acknowledged_by === uid ? "By you" : "By another operator"}
@@ -162,7 +159,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
                 placeholder="Optional. Add context for the next operator."
                 className="mt-2 block w-full resize-y rounded-md bg-ui-control px-3 py-2.5 text-base placeholder:text-ui-muted sm:text-[13px] sm:leading-5 lg:mt-3"
               />
-              <p className="mt-2 text-[11px] leading-4 text-ui-muted">
+              <p className="mt-2 text-xs leading-4 text-ui-muted">
                 Saved when you acknowledge{auth.status === "signed-in" && auth.email ? `, recorded under ${auth.email}` : ""}. {note.length}/{NOTE_MAX}
               </p>
             </>
@@ -176,7 +173,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-[11px] leading-4 text-ui-muted lg:text-xs lg:leading-[18px]">{label}</dt>
+      <dt className="text-xs leading-4 text-ui-muted lg:leading-[18px]">{label}</dt>
       <dd className="mt-0.5 break-words text-[13px] font-medium leading-[19px] lg:mt-1.5 lg:text-sm lg:leading-[21px]">{children}</dd>
     </div>
   );

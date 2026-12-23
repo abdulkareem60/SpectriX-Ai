@@ -271,12 +271,12 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
             <span className="max-xl:hidden">Zone editor</span>
             <span className="xl:hidden">{camera.name}</span>
           </h1>
-          <p className="mt-[9px] text-[13px] leading-5 text-ui-muted">
+          <p className="mt-1.5 text-[13px] leading-5 text-ui-muted">
             <span className="max-xl:hidden">Define where restricted entry detection applies.</span>
             <span className="xl:hidden">{camera.code} · {camera.area} · Frozen reference</span>
           </p>
         </div>
-        <Link href="/zones" className={`${quietButton} shrink-0 xl:min-w-[174px] xl:justify-start`}>
+        <Link href="/zones" className={`${quietButton} shrink-0`}>
           <span className="max-xl:hidden">Choose camera</span>
           <span className="xl:hidden">Change</span>
         </Link>
@@ -304,7 +304,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                 )}
               </div>
             </div>
-            <p className="flex h-9 items-center justify-between gap-4 bg-ui-page px-[15px] text-[11px] font-medium uppercase">
+            <p className="flex h-9 items-center justify-between gap-4 bg-ui-page px-[15px] text-xs font-medium uppercase">
               <span className="truncate">{camera.code} / {camera.name}</span>
               {still && <span className="shrink-0 font-normal text-ui-muted max-sm:hidden">Frozen reference · {dayPKT(still.capturedAt)}</span>}
             </p>
@@ -351,7 +351,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                 </div>
               )}
             </div>
-            <p className="bg-ui-page px-[15px] py-2 text-[10px] leading-[14px] text-ui-muted">
+            <p className="bg-ui-page px-[15px] py-2 text-[11px] leading-[14px] text-ui-muted">
               {!still ? (
                 "No reference frame. Editing stays disabled until this camera reconnects."
               ) : still.ageSeconds > OLD_STILL_SECONDS ? (
@@ -369,7 +369,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
           <section className="rounded-[10px] border border-ui-line bg-ui-side p-[19px]" aria-label="Zone details">
             <h2 className="text-lg font-semibold leading-[26px]">Zone details</h2>
             {status && (
-              <p className={`mt-3 flex h-8 items-center rounded bg-ui-panel px-3 text-[11px] font-semibold ${status.tone}`} role="status" data-testid="zone-status">
+              <p className={`mt-3 flex h-8 items-center rounded bg-ui-panel px-3 text-xs font-semibold ${status.tone}`} role="status" data-testid="zone-status">
                 {status.text}
               </p>
             )}
@@ -419,7 +419,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                   readOnly={!editing}
                   placeholder="For example: Loading bay"
                   autoComplete="off"
-                  className="mt-2 h-12 w-full rounded-md border border-ui-line bg-ui-panel px-3 text-base placeholder:text-ui-muted read-only:border-transparent sm:text-sm"
+                  className="mt-2 h-11 w-full rounded-md border border-ui-line bg-ui-panel px-3 text-base placeholder:text-ui-muted read-only:border-transparent sm:text-sm"
                 />
                 <Switch
                   label="Restricted area"
@@ -437,14 +437,14 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
 
                 {editing && still && (
                   <div className="mt-5 grid grid-cols-2 gap-3">
-                    <button type="button" onClick={undo} disabled={!history.length} className={`${quietButton} justify-start`}>
+                    <button type="button" onClick={undo} disabled={!history.length} className={`${quietButton}`}>
                       Undo
                     </button>
                     <button
                       type="button"
                       onClick={() => selected !== null && removePoint(selected)}
                       disabled={selected === null || (!draft.drawing && placed <= MIN_POINTS)}
-                      className={`${quietButton} justify-start whitespace-nowrap`}
+                      className={`${quietButton} whitespace-nowrap`}
                     >
                       Remove point
                     </button>
@@ -454,7 +454,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                   {draft.drawing ? `${placed} ${placed === 1 ? "point" : "points"} placed` : `${placed} points · Polygon closed`}
                 </p>
                 {editing && still && (
-                  <button type="button" onClick={draft.drawing && !placed ? rectangle : redraw} className={`${quietButton} mt-4 w-full justify-start`}>
+                  <button type="button" onClick={draft.drawing && !placed ? rectangle : redraw} className={`${quietButton} mt-4 w-full`}>
                     {draft.drawing && !placed ? "Start from a rectangle" : "Redraw boundary"}
                   </button>
                 )}
@@ -466,7 +466,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                 <p className={`text-[13px] font-semibold leading-[18px] ${hint.tone}`}>{hint.title}</p>
                 <p className="mt-1.5 text-xs leading-[17px] text-ui-muted">{hint.body}</p>
                 {error?.conflict && (
-                  <button type="button" onClick={() => void loadLatest()} className="mt-2 h-9 text-xs font-semibold text-ui-accent underline underline-offset-2">
+                  <button type="button" onClick={() => void loadLatest()} className="mt-2 h-11 text-xs font-semibold text-ui-accent underline underline-offset-2">
                     Load latest version
                   </button>
                 )}
@@ -476,11 +476,11 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
             {draft && (
               <div className="mt-5 grid grid-cols-2 gap-3 max-xl:sticky max-xl:bottom-0 max-xl:z-10 max-xl:-mx-[19px] max-xl:-mb-[19px] max-xl:rounded-b-[10px] max-xl:bg-ui-side max-xl:px-[19px] max-xl:py-3">
                 {mode === "view" ? (
-                  <Link href="/dashboard" className={`${quietButton} justify-start`}>
+                  <Link href="/dashboard" className={`${quietButton}`}>
                     Dashboard
                   </Link>
                 ) : (
-                  <button type="button" onClick={mode === "preview" ? () => setMode("edit") : cancel} className={`${quietButton} justify-start`}>
+                  <button type="button" onClick={mode === "preview" ? () => setMode("edit") : cancel} className={`${quietButton}`}>
                     {mode === "preview" ? "Back" : "Cancel"}
                   </button>
                 )}
@@ -531,11 +531,11 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-[13px] font-medium leading-4">{z.name}</span>
-                          <span className="mt-1 block text-[11px] leading-[14px] text-ui-muted">
+                          <span className="mt-1 block text-xs leading-4 text-ui-muted">
                             {!z.enabled ? "Alerts off" : applied ? "Being monitored" : detection.active ? "Applying…" : "Not monitored right now"}
                           </span>
                         </span>
-                        <span className={`shrink-0 text-[10px] font-semibold ${z.enabled ? "text-ui-ok" : "text-ui-muted"}`}>{z.enabled ? "ACTIVE" : "OFF"}</span>
+                        <span className={`shrink-0 text-[11px] font-semibold ${z.enabled ? "text-ui-ok" : "text-ui-muted"}`}>{z.enabled ? "ACTIVE" : "OFF"}</span>
                       </button>
                     </li>
                   );
@@ -567,4 +567,4 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
 }
 
 const primary =
-  "inline-flex h-11 items-center justify-between gap-2 whitespace-nowrap rounded-md bg-ui-solid px-3.5 text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:pointer-events-none disabled:opacity-45";
+  "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-ui-solid px-3.5 text-[13px] font-semibold text-ui-on-solid transition-[filter] hover:brightness-110 disabled:pointer-events-none disabled:opacity-45";
