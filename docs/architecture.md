@@ -52,7 +52,7 @@ The worker's parts talk only through small data types (`Frame`, `TrackedPerson`,
 
 The worker and the API share **vision event v1**: [`contracts/vision-event.v1.schema.json`](../contracts/vision-event.v1.schema.json). The fields, rules and examples are explained in [`contracts/README.md`](../contracts/README.md). Key points:
 - The only event type is `restricted_zone_entry`. New features need a new type in a reviewed contract PR.
-- `event_id` is unique per message and **reused on every retry**. `idempotency_key` is stable for one real-world occurrence: `<camera>:<zone>:<session>:<track>:restricted_zone_entry`, with `.v2`, `.v3` … for re-entries after the cooldown.
+- `event_id` is unique per message and **reused on every retry**. `idempotency_key` is stable for one real-world occurrence: `<camera>:<zone>:<session>:<track>:restricted_zone_entry`, with `.v2`, `.v3` … for re-entries after the cooldown. The same track entering again within the cooldown reuses its own incident's key, so the API counts it in that incident. Another person always gets a key, an incident and a notification of their own.
 - The API's request model and both the backend and worker tests check payloads against this schema, so code and contract cannot drift silently.
 
 The API's incident response shape is shown in [`contracts/examples/incident.v1.json`](../contracts/examples/incident.v1.json).
@@ -65,6 +65,7 @@ The API's incident response shape is shown in [`contracts/examples/incident.v1.j
 |---|---|
 | `incidents/{incident_id}` | One document per occurrence: type, camera, zone, track, status, review outcome, highest score, first and last time, event count, evidence references, acknowledgement |
 | `incidents/{incident_id}/events/{event_id}` | One small record per accepted worker event, used to detect duplicates |
+| `push_subscriptions/{hash}` | One browser that asked for notifications: its push address and keys, the user ID and when it was last renewed |
 
 - `incident_id` is `inc_` plus a hash of the `idempotency_key`, so repeated events land on the same document.
 - Writes run in a Firestore transaction.

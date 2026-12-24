@@ -181,6 +181,10 @@ zone_poll_seconds = 10
 
 Save zones with `PUT /v1/cameras/{camera_id}/zones/{zone_id}` (supervisor or admin; see [contracts/README.md](../contracts/README.md#zone-endpoints)). The event payload is unchanged; recording the zone version on incidents is a planned contract change.
 
+### Shared staging
+
+To run a worker against the team's shared staging API instead of your own, copy `config/staging.example.toml` to `runtime/staging.toml` and set `NIGAHSENSE_API_URL`, your own `NIGAHSENSE_WORKER_KEY` and `NIGAHSENSE_REQUEST_TIMEOUT_SECONDS=70` in `worker/.env`. It uses camera `cam-staging` and `zones_source = "api"`. **Save the starter zone first** (`backend/scripts/put_staging_zone.py`): a worker that starts with no zones saved never alerts, and with the default 10 s timeout it can fail to load zones while the free API host is waking up. The full steps are in [docs/staging.md](../docs/staging.md).
+
 ## Alert rule (`[rule]`)
 
 | Setting | Default | Meaning |
@@ -189,11 +193,15 @@ Save zones with `PUT /v1/cameras/{camera_id}/zones/{zone_id}` (supervisor or adm
 | `min_score` | 0.40 | Frames with lower detector confidence do not count |
 | `exit_frames` | 5 | Frames outside before the person counts as having left |
 | `track_gap_seconds` | 5 | Track forgotten after being unseen this long. Shorter gaps do not re-alert |
-| `reentry_cooldown_seconds` | 30 | The same track re-entering sooner than this does not alert again |
+| `reentry_cooldown_seconds` | 30 | The same tracked person re-entering the zone sooner than this after their alert joins their incident and does not alert again |
 
 A person standing in the zone produces **one** event, not one per frame.
 
-**Known limit:** the rule cannot tell that a *new* track ID is the same person. If the tracker loses someone and gives them a new ID, a second event follows. That is what caused a duplicate alert on the sample video before the detector/tracker change below. Tracking quality, not the rule, is where this is fixed.
+**Different people:** every person opens an incident of their own, also when two enter together or seconds apart.
+
+**Repeated entries:** the same track coming back within `reentry_cooldown_seconds` of the entry that opened its incident joins it. The API counts it (`event_count`) and sends no second notification. The window is never extended, so somebody who keeps going in and out alerts once per window. A new track number that appears inside the zone where one track vanished less than a second before also joins that incident, unless both are then seen together.
+
+**Known limit:** the rule cannot tell that any other *new* track ID is the same person, so somebody who is lost for longer raises a second alert. That is the safe mistake in a restricted area. Tracking quality, not the rule, is where this is improved.
 
 ## Evaluate accuracy (no API or Firestore needed)
 
@@ -247,7 +255,7 @@ What was tried and did **not** remove the duplicate:
 | Field | Source |
 |---|---|
 | `event_id` | New UUID per event; reused on every retry |
-| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` … |
+| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` …. The same person entering again within the cooldown reuses their own incident's key; another person never does |
 | `session_id` (inside the key) | Set per worker run, because track IDs restart at every run |
 | `occurred_at` | UTC time of the confirming frame. For files, the run start time plus the position in the video, never in the future. For live sources, the wall clock |
 | `detection_score` | Highest detector confidence during the confirmation frames |

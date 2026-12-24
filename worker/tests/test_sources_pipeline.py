@@ -1,7 +1,7 @@
 """Video file handling and a full pipeline run with a scripted tracker (no model needed)."""
 
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import cv2
@@ -12,7 +12,7 @@ from nigah_worker.config import SourceConfig, load_config
 from nigah_worker.detection import TrackedPerson
 from nigah_worker.pipeline import EventLog, run_pipeline
 from nigah_worker.rules import RestrictedZoneRule
-from nigah_worker.sources import FileSource, RtspSource, SourceError, _redact, open_source
+from nigah_worker.sources import FileSource, Frame, RtspSource, SourceError, _redact, open_source
 from nigah_worker.zones import Zone
 
 W, H = 160, 120
@@ -104,3 +104,23 @@ def test_pipeline_sends_one_event_for_one_person_entering(video, tmp_path, api_e
 
 def test_open_source_dispatch(video) -> None:
     assert isinstance(open_source(SourceConfig(type="file", path=str(video))), FileSource)
+
+
+def test_entries_after_a_camera_break_get_their_own_key():
+    """Track numbers start again from 1 after a break, so a new person can get an old number. Their entry must not be
+    merged into the earlier person's incident."""
+    class OnePerson:
+        def update(self, frame):
+            return [TrackedPerson(1, (10.0, 10.0, 20.0, 30.0), 0.9)]
+
+        def reset(self):
+            pass
+
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    img = np.zeros((48, 64, 3), np.uint8)
+    frames = [Frame(img, i, t + timedelta(seconds=i / 10 + (20 if i >= 10 else 0)), restarted=i == 10) for i in range(20)]
+    rule = RestrictedZoneRule([Zone("z", "Z", ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))])
+    sent = []
+    run_pipeline(frames, OnePerson(), rule, sent.append, "cam-1", "s1", threading.Event())
+    assert len(sent) == 2
+    assert sent[0]["idempotency_key"] != sent[1]["idempotency_key"]

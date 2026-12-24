@@ -23,13 +23,13 @@ Accuracy targets are **to be agreed after the baseline** measurements in [accura
 | 2 | Restricted areas | Implemented in worker and API; UI planned | Abdul Kareem, Hania |
 | 3 | Loitering | Planned | Hania |
 | 4 | Directional line crossing | Planned | Hania |
-| 5 | Counting and occupancy | Planned | Hania |
+| 5 | Counting and occupancy | Partial: zone counts on the dashboard | Hania |
 | 6 | Alerts with video evidence | Partial | Abdul Kareem, Musaykah |
 | 7 | Incident search | Partial | Abdul Kareem, Musaykah |
 | 8 | Camera health | Planned | Abdul Kareem, Musaykah |
-| 9 | Registered-person recognition | Planned; needs validation | Hania, Abdul Kareem |
+| 9 | Registered people (printed QR pilot; no face recognition) | Pilot; needs a real-camera test | Hania, Abdul Kareem |
 | 10 | Unattended objects | Planned; needs validation | Hania |
-| 11 | PDF and XLSX reports | Planned | Musaykah, Abdul Kareem |
+| 11 | PDF and XLSX reports | Built | Musaykah, Abdul Kareem |
 | 12 | Possible fall detection | Planned; needs validation | Hania |
 
 The Next.js frontend (Minal: monitoring, cameras, zone editing; Musaykah: incidents, evidence, reports) has **no code in the repository yet**. Every user-facing criterion below is therefore planned, even where the backend part exists.
@@ -80,7 +80,8 @@ These apply to every feature.
   - confirms entry over `confirm_frames` frames;
   - ignores brief exits (`exit_frames`);
   - remembers a track through short gaps;
-  - applies a re-entry cooldown.
+  - gives every person their own incident and alert, even when two enter together or seconds apart;
+  - counts the same person coming back within the re-entry cooldown (30 s) in their open incident, with no second alert.
 - Each confirmed entry sends one `restricted_zone_entry` event. The API turns it into one incident, and retries and repeat frames never create a second incident.
 
 **Status: Implemented** in the worker and API (on PR #3; the API is on `main`).
@@ -128,10 +129,14 @@ These apply to every feature.
 
 **Key behaviour.** Counts come from line crossings or zone presence. Occupancy can alert above capacity. Counts must not drift when tracks are lost and found again.
 
-**Status: Planned.** Depends on features 1 and 4.
+**Status: Partial.** The dashboard's "People count" panel shows:
+- **Inside restricted zones now:** worked out in the browser from the boxes the GPU worker sends for every analysed picture (the middle value of the last second, so one missed picture does not change it). It is blank, not 0, when no camera is monitored or the camera has no zone. After monitoring stops it clears within about 6 seconds.
+- **Entries today** (since midnight PKT, in total and per zone): the sum of `event_count` over today's incidents. It counts entries, not different people: someone who enters twice counts twice. At most the newest 1,000 incidents of the day are read; above that the number ends in "+".
+
+Nothing new is stored and there is no API endpoint for counts. Capacity alerts and counting by line crossing are not built, and count error has not been measured against manual counts.
 
 **Acceptance criteria**
-- [ ] Occupancy and counts are available per camera and area, through the API and UI.
+- [ ] Occupancy and counts are available per camera and area, through the API and UI. *(UI only, for restricted zones)*
 - [ ] An alert fires once when occupancy goes above capacity, and again only after it has dropped back below.
 - [ ] Count error against manual counts is measured on labelled clips.
 
@@ -191,6 +196,18 @@ These apply to every feature.
 
 ## 9. Registered-person recognition
 
+**Pilot (built): printed QR card and operator review**, for one camera and one zone. No face data.
+
+- A supervisor registers an adult who agreed to the notice, gives them a permission with a start and an end, and prints a card.
+- The person stands alone at the check-in spot, outside the zone, and holds the card up to the camera. The worker ties the card to that person's unbroken track for 30 seconds.
+- The entry alerts first, exactly as for anyone else. A note then follows: **Valid permission**, **No valid permission** or **Not confirmed**. It never delays, lowers or removes an alert, and the notification carries no name.
+- If the track broke, someone came too close, the card was seen on two people, or nothing was read, the note says **Not confirmed**. Someone who follows a cardholder in gets an alert of their own, marked Not confirmed.
+- A printed card can be lent or copied, so a match is a hint. The operator compares the snapshot and answers same person, different person or can't tell.
+- Everything belongs to the browser profile that made it. Withdrawing consent erases the name, card and permissions.
+- To measure on the real camera: reading distance and light for the card, how often a track breaks between spot and zone, and how often people come too close.
+
+The rest of this section is about face recognition, which is **not** built or approved.
+
 **Description.** Recognise enrolled people (for example staff) from a separate face-recognition model.
 
 **Key behaviour.** Enrolment only with recorded consent. Results are shown as a *possible* match with a score, never as certain identity. YOLO person detection does not identify anyone.
@@ -223,11 +240,11 @@ These apply to every feature.
 
 **Key behaviour.** Generated from stored incidents with the same filters as search. Times in PKT. The report states that detections are possible events unless reviewed.
 
-**Status: Planned.** No report code exists.
+**Status: Built.** The Reports page makes both files in the browser (`frontend/lib/report/`) from `GET /v1/incidents`; nothing is uploaded or stored. Limits: the newest 1,000 incidents of a period and snapshots for the newest 100, both stated in the report. The page is for supervisors and admins, but every operator can read the same incidents through the API.
 
 **Acceptance criteria**
-- [ ] For a given filter, the PDF and XLSX contain the same incidents as the API returns.
-- [ ] XLSX opens in Excel with one row per incident and correct types (dates as dates).
+- [x] For a given filter, the PDF and XLSX contain the same incidents as the API returns.
+- [x] XLSX opens in Excel with one row per incident and correct types (dates as dates).
 - [ ] Reports are available only to authorised roles.
 
 ## 12. Possible fall detection

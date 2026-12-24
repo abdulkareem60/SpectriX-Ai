@@ -1,0 +1,28 @@
+# The STAGING API as a Render Blueprint (docs/staging.md, "A separate staging API"). It creates a new service and does
+# not touch the existing one that production uses. No secrets here: Render asks for those marked `sync: false` and
+# makes the ones marked `generateValue`.
+services:
+  - type: web
+    name: spectrix-ai-staging-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    autoDeployTrigger: "off" # deploy by hand, so staging only changes when someone means it to
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: STORAGE_BACKEND
+        value: firestore
+      - key: FIRESTORE_COLLECTION_PREFIX
+        value: staging_
+      - key: CORS_ORIGINS
+        value: https://spectrixai-staging.vercel.app,https://spectrix-staging.vercel.app,https://spectrix-ai-staging-branch.vercel.app
+      - key: WORKER_API_KEYS
+        generateValue: true
+      - key: LIVE_RUNNER_KEY
+        generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: GCP_SERVICE_ACCOUNT_JSON
+        sync: false
+      # Added by hand afterwards: LIVE_RUNNER_URL (printed by the Modal deploy) and VAPID_PRIVATE_KEY (notifications).

@@ -5,7 +5,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, Shield, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
+import BrandLogo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -18,13 +19,8 @@ export const links = [
 
 export function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2 whitespace-nowrap font-semibold">
-      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-navy text-teal">
-        <Shield size={18} strokeWidth={1.75} />
-      </span>
-      <span>
-        SpectriX <span className="text-brand">Ai</span>
-      </span>
+    <Link href="/" className="inline-flex h-11 items-center">
+      <BrandLogo className="text-xl" />
     </Link>
   );
 }
@@ -58,12 +54,13 @@ export default function Navbar() {
 
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <PrimaryAction className="hidden whitespace-nowrap rounded-full bg-navy px-5 py-2.5 text-sm font-medium sm:inline-block text-white transition-opacity hover:opacity-90 dark:bg-teal dark:text-navy" />
+          <PrimaryAction className="hidden whitespace-nowrap rounded-full bg-navy px-5 py-3 text-sm font-medium sm:inline-block text-white transition-opacity hover:opacity-90 dark:bg-teal dark:text-navy" />
           <button
             type="button"
             onClick={() => setOpen(!open)}
-            aria-label="Menu"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-fg lg:hidden"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            className="flex size-11 items-center justify-center rounded-full border border-line text-fg lg:hidden"
           >
             {open ? <X size={18} /> : <Menu size={18} />}
           </button>

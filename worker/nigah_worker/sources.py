@@ -4,6 +4,8 @@
                  and looping. Timestamps = run start time + position in the video.
 * WebcamSource - local camera by index. Timestamp = wall clock when the frame was read.
 * RtspSource   - network camera. Reconnects with exponential backoff after open/read failures.
+* LatestFrameReader - wraps a live source so detection always gets the newest frame (no backlog). Used for
+                 webcam and RTSP unless source.latest_frame_only = false.
 """
 
 import logging
@@ -164,7 +166,94 @@ class RtspSource(_LiveSource):
     def _open(self) -> cv2.VideoCapture:
         # TCP transport and a 5 s open/read timeout avoid hanging forever on a dead camera.
         os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-        return cv2.VideoCapture(self._url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000])
+        # One decoder thread: FFmpeg's default (one per CPU) holds back a frame per extra thread, which made every
+        # frame about 100 ms late on a 4-CPU laptop and put the dashboard's boxes behind the people.
+        return cv2.VideoCapture(self._url, cv2.CAP_FFMPEG, [
+            cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_N_THREADS, 1,
+        ])
+
+
+class LatestFrameReader:
+    """Reads a live camera on its own thread and gives the pipeline only the newest frame.
+
+    A camera keeps sending frames (about 30 per second) while detection takes far longer per frame (about 0.3 s on
+    the i5-6200U). Reading frames in order then builds a backlog that grows by roughly 0.9 s every second until the
+    stream breaks. Here the reader thread keeps up with the camera and keeps just the newest frame; when the
+    pipeline asks for the next frame it gets the newest one, and any frame it had no time for is skipped (counted
+    in `skipped`). Each frame's `captured_at` is when this thread received it, which the dashboard uses to match
+    boxes to the live video. A reconnect is still reported (`restarted`) even if that exact frame was skipped.
+    """
+
+    def __init__(self, source: "WebcamSource | RtspSource", stop: threading.Event | None = None, report_every_seconds: float = 30.0) -> None:
+        self._source = source
+        self._stop = stop or threading.Event()
+        self._report_every = report_every_seconds
+        self.describe = f"{source.describe} (newest frame only)"
+        self.received = 0  # frames delivered by the camera
+        self.skipped = 0  # frames replaced by a newer one before the pipeline took them
+
+    @property
+    def fps(self) -> float:
+        return self._source.fps
+
+    def frames(self) -> Iterator[Frame]:
+        cond = threading.Condition()
+        latest: list[Frame | None] = [None]
+        restart_pending = [False]
+        finished = threading.Event()
+        quit_reader = threading.Event()
+        failure: list[BaseException] = []
+
+        def read() -> None:
+            gen = self._source.frames()
+            try:
+                for f in gen:
+                    with cond:
+                        if latest[0] is not None:
+                            self.skipped += 1
+                            restart_pending[0] |= latest[0].restarted
+                        latest[0] = f
+                        self.received += 1
+                        cond.notify()
+                    if quit_reader.is_set():
+                        break
+            except BaseException as e:  # noqa: BLE001 - handed to the pipeline thread below
+                failure.append(e)
+            finally:
+                gen.close()  # releases the camera (the live source closes its capture in a finally block)
+                finished.set()
+                with cond:
+                    cond.notify()
+
+        reader = threading.Thread(target=read, name="frame-reader", daemon=True)
+        reader.start()
+        t_report, received0, taken = time.monotonic(), 0, 0
+        try:
+            while not self._stop.is_set():
+                with cond:
+                    while latest[0] is None and not finished.is_set() and not self._stop.is_set():
+                        cond.wait(0.2)
+                    frame, latest[0] = latest[0], None
+                    restart, restart_pending[0] = restart_pending[0], False
+                if frame is None:
+                    if finished.is_set():
+                        break
+                    continue
+                if restart and not frame.restarted:
+                    frame = Frame(frame.image, frame.index, frame.captured_at, True)
+                taken += 1
+                now = time.monotonic()
+                if now - t_report >= self._report_every:
+                    span = now - t_report
+                    log.info("Camera delivered %.1f fps; analysed %.1f fps (newest frame each time, %d skipped so far)",
+                             (self.received - received0) / span, taken / span, self.skipped)
+                    t_report, received0, taken = now, self.received, 0
+                yield frame
+            if failure:
+                raise failure[0]
+        finally:
+            quit_reader.set()
+            reader.join(timeout=7.0)  # a blocked RTSP read times out after 5 s
 
 
 def _redact(url: str) -> str:
@@ -175,9 +264,8 @@ def _redact(url: str) -> str:
     return url
 
 
-def open_source(cfg: SourceConfig, stop: threading.Event | None = None) -> FileSource | WebcamSource | RtspSource:
+def open_source(cfg: SourceConfig, stop: threading.Event | None = None) -> "FileSource | WebcamSource | RtspSource | LatestFrameReader":
     if cfg.type == "file":
         return FileSource(cfg.path or "", realtime=cfg.realtime, loop=cfg.loop, stop=stop)
-    if cfg.type == "webcam":
-        return WebcamSource(cfg, stop)
-    return RtspSource(cfg, stop)
+    live: WebcamSource | RtspSource = WebcamSource(cfg, stop) if cfg.type == "webcam" else RtspSource(cfg, stop)
+    return LatestFrameReader(live, stop) if cfg.latest_frame_only else live

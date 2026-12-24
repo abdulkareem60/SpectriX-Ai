@@ -30,15 +30,21 @@ def utc_rfc3339(dt: datetime) -> str:
 
 
 def build_event(entry: ZoneEntry, camera_id: str, session_id: str) -> dict[str, Any]:
-    """One contract-valid event. `evidence` is omitted: media upload is not implemented yet."""
+    """One contract-valid event. The pipeline adds `evidence` (the snapshot's address) when snapshots are enabled.
+
+    An entry that joins an open incident carries that incident's key and track ID: the API then merges it (one more
+    entry, no new notification) instead of creating an incident. The API refuses a key whose track ID changed.
+    """
+    track_id = entry.track_id if entry.incident_track_id is None else entry.incident_track_id
+    visit = entry.visit if entry.incident_visit is None else entry.incident_visit
     return {
         "schema_version": SCHEMA_VERSION,
         "event_id": str(uuid.uuid4()),
-        "idempotency_key": idempotency_key(camera_id, entry.zone_id, session_id, entry.track_id, entry.visit),
+        "idempotency_key": idempotency_key(camera_id, entry.zone_id, session_id, track_id, visit),
         "event_type": EVENT_TYPE,
         "camera_id": camera_id,
         "zone_id": entry.zone_id,
-        "track_id": entry.track_id,
+        "track_id": track_id,
         "occurred_at": utc_rfc3339(entry.occurred_at),
         "detection_score": round(min(max(entry.score, 0.0), 1.0), 4),
     }
