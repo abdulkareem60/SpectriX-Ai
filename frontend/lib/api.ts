@@ -1,5 +1,6 @@
 import type { ApiErrorBody, Incident, IncidentList, IncidentStatus } from "@/types/incident";
 import type { Zone } from "@/types/zone";
+import { browserProof, PROOF_HEADER, recoverFromProofError } from "./browserKey";
 import { API_BASE_URL } from "./config";
 
 /**
@@ -54,17 +55,30 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 
 type RequestInit_ = { token?: string; signal?: AbortSignal; accept?: string; method?: "GET" | "POST" | "PUT"; json?: unknown };
 
-/** Sends a request (GET unless stated) to the API. Throws ApiError("config" | "network"); HTTP errors are left to the caller. */
-async function send(path: string, init: RequestInit_ = {}): Promise<Response> {
+const PROOF_ERRORS = new Set(["browser_proof_expired", "browser_not_registered", "browser_forgotten"]);
+
+/**
+ * Sends a request (GET unless stated) to the API. Throws ApiError("config" | "network"); HTTP errors are left to the caller.
+ * Signed-in requests also carry this browser's proof (lib/browserKey.ts): monitoring data belongs to one browser
+ * profile. A proof refused for this computer's clock, or for a key the API no longer knows, is fixed and sent once more.
+ */
+async function send(path: string, init: RequestInit_ = {}, retried = false): Promise<Response> {
   if (!API_BASE_URL) {
     throw new ApiError("config", "The API address is not configured. Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local.");
   }
+  const url = `${API_BASE_URL}${path}`;
+  const method = init.method ?? "GET";
   const headers: Record<string, string> = { Accept: init.accept ?? "application/json" };
-  if (init.token) headers.Authorization = `Bearer ${init.token}`;
   if (init.json !== undefined) headers["Content-Type"] = "application/json";
+  let res: Response;
   try {
-    return await fetch(`${API_BASE_URL}${path}`, {
-      method: init.method ?? "GET",
+    if (init.token) {
+      const token = init.token;
+      headers.Authorization = `Bearer ${token}`;
+      headers[PROOF_HEADER] = await browserProof(async () => token, method, url);
+    }
+    res = await fetch(url, {
+      method,
       headers,
       body: init.json === undefined ? undefined : JSON.stringify(init.json),
       cache: "no-store",
@@ -77,6 +91,11 @@ async function send(path: string, init: RequestInit_ = {}): Promise<Response> {
       `Cannot reach the API at ${API_BASE_URL}. Check that it is running and that CORS_ORIGINS allows this site.`,
     );
   }
+  if (res.status === 401 && init.token && !retried) {
+    const body: unknown = await res.clone().json().catch(() => undefined);
+    if (isErrorBody(body) && PROOF_ERRORS.has(body.error.code) && (await recoverFromProofError(body))) return send(path, init, true);
+  }
+  return res;
 }
 
 /** Maps a non-2xx response (with its parsed body, if any) to an ApiError. */
@@ -239,3 +258,6 @@ async function command(path: string, init: RequestInit_): Promise<void> {
 export const savePush = (token: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => command("/v1/push/subscription", { token, method: "PUT", json: sub });
 export const removePush = (token: string, endpoint: string) => command("/v1/push/subscription/remove", { token, method: "POST", json: { endpoint } });
 export const sendTestPush = (token: string, endpoint: string) => command("/v1/push/test", { token, method: "POST", json: { endpoint } });
+
+/** POST to the API's live-monitoring controls (/v1/live/...). Errors are ApiError; `detail` holds the API's message. */
+export const livePost = (token: string, path: string, json: unknown = {}) => request(`/v1/live/${path}`, { token, method: "POST", json });

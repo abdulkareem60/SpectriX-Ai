@@ -1,7 +1,10 @@
 """Authentication.
 
 Operators: Firebase ID token in `Authorization: Bearer <token>`, with a custom claim `role`
-in OPERATOR_ROLES. Vision worker: a shared secret in `X-Worker-Key` (never a user token).
+in OPERATOR_ROLES. Monitoring data also needs `X-Browser-Proof` from a registered browser key (require_browser):
+the team shares one login, so the browser decides whose data a request may see (see browsers.py).
+Senders: in `X-Worker-Key`, either a session ingest token (data stored as that session owner's) or a shared
+worker key (the laptop worker; its data has no owner and no browser can see it). Never a user token.
 """
 
 import hmac
@@ -10,12 +13,22 @@ from functools import lru_cache
 from typing import Annotated, Any, Protocol
 
 import firebase_admin
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from firebase_admin import auth as fb_auth
 
+from .browsers import (
+    PROOF_HEADER,
+    BrowserPrincipal,
+    BrowserRegistry,
+    ReplayGuard,
+    signed_path,
+    verify_proof,
+)
 from .config import Settings, get_settings
+from .dependencies import get_browser_registry, get_replay_guard, get_session_registry
 from .errors import ApiError
+from .services.sessions import TOKEN_PREFIX, SessionRegistry
 
 _BEARER = {"WWW-Authenticate": "Bearer"}
 
@@ -83,6 +96,46 @@ def require_zone_editor(
     if principal.role not in settings.zone_editor_role_set():
         raise ApiError(403, "forbidden", "Only supervisors and admins can change zones.")
     return principal
+
+
+def require_browser(
+    request: Request,
+    principal: Annotated[Principal, Depends(require_operator)],
+    registry: Annotated[BrowserRegistry, Depends(get_browser_registry)],
+    guard: Annotated[ReplayGuard, Depends(get_replay_guard)],
+) -> BrowserPrincipal:
+    """A signed-in operator AND a proof from a registered, not forgotten browser key, made for this request.
+    The returned owner_id is the only owner whose monitoring data this request may read or change."""
+
+    def key_for(header: dict) -> dict:
+        return registry.active(str(header.get("kid") or "")).public_key
+
+    header, _ = verify_proof(request.headers.get(PROOF_HEADER), request.method, signed_path(request), key_for, guard)
+    record = registry.active(str(header["kid"]))
+    return BrowserPrincipal(browser_id=record.browser_id, owner_id=record.owner_id)
+
+
+@dataclass(frozen=True)
+class IngestSource:
+    """Who sent worker data: a monitoring session (owner_id set) or the laptop worker key (owner_id None)."""
+
+    owner_id: str | None = None
+    session_id: str | None = None
+
+
+def require_ingest(
+    settings: Annotated[Settings, Depends(get_settings)],
+    sessions: Annotated[SessionRegistry, Depends(get_session_registry)],
+    x_worker_key: Annotated[str | None, Header()] = None,
+) -> IngestSource:
+    supplied = x_worker_key or ""
+    if supplied.startswith(TOKEN_PREFIX):
+        session = sessions.resolve(supplied)
+        if session is None:
+            raise ApiError(401, "invalid_worker_key", "This session has ended or its token is not valid.")
+        return IngestSource(owner_id=session.owner_id, session_id=session.session_id)
+    require_worker(settings, x_worker_key)
+    return IngestSource()
 
 
 def require_worker(

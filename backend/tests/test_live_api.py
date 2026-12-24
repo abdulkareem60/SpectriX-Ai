@@ -73,12 +73,15 @@ def test_detections_validated(client: TestClient, bad: dict) -> None:
 def test_detections_go_only_to_subscribers_of_that_camera(client: TestClient, hub: LiveHub) -> None:
     zone = {"id": "zone-1", "name": "Store room", "points": [[0.5, 0.0], [1.0, 0.0], [1.0, 1.0]]}
 
+    owner = client.owner.get("a") or client.browser("a") and client.owner["a"]
+
     async def scenario():
-        mine = hub.subscribe(frozenset({"cam-01"}))
-        other = hub.subscribe(frozenset({"cam-02"}))
+        mine = hub.subscribe(frozenset({"cam-01"}), owner)
+        other = hub.subscribe(frozenset({"cam-02"}), owner)
+        stranger = hub.subscribe(frozenset({"cam-01"}), "someone-else")
         await asyncio.to_thread(lambda: client.put("/v1/worker/cameras/cam-01/detections", json=detection_frame(zones=[zone]), headers=WORKER))
         kind, data = await asyncio.wait_for(mine.queue.get(), 2)
-        assert other.queue.empty()
+        assert other.queue.empty() and stranger.queue.empty()
         return kind, json.loads(data)
 
     kind, data = asyncio.run(scenario())
@@ -90,9 +93,10 @@ def test_detections_go_only_to_subscribers_of_that_camera(client: TestClient, hu
 # ---------------------------------------------------------------- incidents are pushed
 def test_new_incident_is_pushed_once(client: TestClient, hub: LiveHub) -> None:
     event = make_event()
+    client.browser("a")
 
     async def scenario():
-        sub = hub.subscribe(frozenset())
+        sub = hub.subscribe(frozenset(), client.owner["a"])
         first = await asyncio.to_thread(lambda: client.post("/v1/events", json=event, headers=WORKER))
         again = await asyncio.to_thread(lambda: client.post("/v1/events", json=event, headers=WORKER))  # retry: duplicate
         kind, data = await asyncio.wait_for(sub.queue.get(), 2)
@@ -108,9 +112,9 @@ def test_new_incident_is_pushed_once(client: TestClient, hub: LiveHub) -> None:
 def test_slow_subscriber_drops_oldest() -> None:
     async def scenario():
         hub = LiveHub()
-        sub = hub.subscribe(frozenset({"cam-01"}))
+        sub = hub.subscribe(frozenset({"cam-01"}), "o")
         for i in range(QUEUE_SIZE + 5):
-            hub.publish("detections", {"frame_index": i}, "cam-01")
+            hub.publish("detections", {"frame_index": i}, "cam-01", "o")
         await asyncio.sleep(0.05)
         _, first = sub.queue.get_nowait()
         return sub.dropped, json.loads(first)["frame_index"]
@@ -122,8 +126,8 @@ def test_slow_subscriber_drops_oldest() -> None:
 def test_subscriber_limit() -> None:
     async def scenario():
         hub = LiveHub(max_subscribers=1)
-        hub.subscribe(frozenset())
-        hub.subscribe(frozenset())
+        hub.subscribe(frozenset(), "o")
+        hub.subscribe(frozenset(), "o")
 
     with pytest.raises(Exception) as e:
         asyncio.run(scenario())
@@ -139,9 +143,10 @@ def test_stream_rejects_bad_camera_list(client: TestClient) -> None:
     assert client.get("/v1/stream?cameras=CAM 1", headers=OPERATOR).status_code == 422
 
 
-def test_stream_delivers_incident_and_detections(app, hub: LiveHub) -> None:
+def test_stream_delivers_incident_and_detections(client, hub: LiveHub) -> None:
     """End to end over HTTP: open the stream, then the worker sends a detection frame and an event."""
-    reader, worker = TestClient(app), TestClient(app)
+    reader = worker = client
+    client.ingest_token("a")
     got: list[tuple[str, dict]] = []
     with reader.stream("GET", "/v1/stream?cameras=cam-01", headers=OPERATOR) as r:
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")

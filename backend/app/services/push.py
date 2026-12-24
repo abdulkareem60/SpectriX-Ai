@@ -77,19 +77,20 @@ class PushService:
             raise ApiError(503, "push_disabled", "Notifications are not set up on this server.")
         return self._send
 
-    def subscribe(self, sub: PushSubscribe, uid: str) -> None:
+    def subscribe(self, sub: PushSubscribe, uid: str, owner_id: str) -> None:
+        """Notifications for `owner_id`'s incidents only (the browser that subscribes)."""
         self._sender()
         self._repo.save(subscription_id(sub.endpoint), StoredSubscription(
-            endpoint=sub.endpoint, p256dh=sub.keys.p256dh, auth=sub.keys.auth, uid=uid, saved_at=self._clock()))
+            endpoint=sub.endpoint, p256dh=sub.keys.p256dh, auth=sub.keys.auth, uid=uid, saved_at=self._clock(), owner_id=owner_id))
 
     def unsubscribe(self, endpoint: str) -> None:
         """The endpoint is a long random address only that browser knows, so holding it is enough to remove it."""
         self._repo.delete(subscription_id(endpoint))
 
-    def send_test(self, endpoint: str, uid: str) -> None:
+    def send_test(self, endpoint: str, uid: str, owner_id: str) -> None:
         send, key = self._sender(), subscription_id(endpoint)
         sub = self._repo.get(key)
-        if sub is None or sub.uid != uid:
+        if sub is None or sub.uid != uid or sub.owner_id != owner_id:
             raise ApiError(404, "push_not_subscribed", "This device is not subscribed to notifications.")
         outcome = send(sub, {"kind": "test"})
         if outcome == "gone":
@@ -99,8 +100,9 @@ class PushService:
             raise ApiError(502, "push_failed", "The notification service did not accept the message.")
 
     def notify_incident(self, incident: Incident) -> None:
-        """Tell every subscribed device about a new incident. Runs in the background and never raises."""
-        if self._send is None:
+        """Tell the incident owner's subscribed devices about a new incident. Runs in the background and never raises.
+        An incident without an owner (the laptop worker) notifies nobody, since no browser can open it."""
+        if self._send is None or incident.owner_id is None:
             return
         send = self._send
         try:
@@ -115,7 +117,7 @@ class PushService:
                     self._repo.delete(key)
                 return outcome
 
-            subs = self._repo.list()
+            subs = [(k, s) for k, s in self._repo.list() if s.owner_id is not None and s.owner_id == incident.owner_id]
             if subs:
                 with ThreadPoolExecutor(max_workers=min(8, len(subs))) as pool:
                     results = list(pool.map(one, subs))

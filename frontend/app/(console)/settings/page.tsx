@@ -6,6 +6,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { setTheme, useIsDark } from "@/components/ThemeToggle";
 import PageHeader from "@/components/PageHeader";
 import { quietButton, solidButton } from "@/components/StatePanel";
+import BrowserPrivacySettings from "@/components/BrowserPrivacySettings";
 import NotificationSettings from "@/components/NotificationSettings";
 import Switch from "@/components/Switch";
 import { MONITORED_CAMERA, RECORDED_CAMERAS, SITE_NAME } from "@/lib/cameras";
@@ -58,6 +59,8 @@ export default function SettingsPage() {
             </>
           )}
         </section>
+
+        <BrowserPrivacySettings />
 
         <section className={card}>
           <h2 className="text-[17px] font-semibold leading-[21px]">Site</h2>

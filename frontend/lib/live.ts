@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import type { Incident } from "@/types/incident";
+import { browserProof, PROOF_HEADER, recoverFromProofError } from "./browserKey";
 import { API_BASE_URL } from "./config";
 
 /** One person in an analysed frame. Box corners are fractions of the frame (0..1): x1, y1, x2, y2. */
@@ -103,11 +104,14 @@ export class LiveStream {
         const token = await this.getToken();
         this.controller = new AbortController();
         const qs = this.cameras.length ? `?cameras=${this.cameras.map(encodeURIComponent).join(",")}` : "";
-        const res = await fetch(`${API_BASE_URL}/v1/stream${qs}`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+        const url = `${API_BASE_URL}/v1/stream${qs}`;
+        const proof = await browserProof(async () => token, "GET", url);
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream", [PROOF_HEADER]: proof },
           cache: "no-store",
           signal: this.controller.signal,
         });
+        if (res.status === 401) await recoverFromProofError(await res.json().catch(() => undefined));
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
         failures = 0;
         this.setStatus("open");

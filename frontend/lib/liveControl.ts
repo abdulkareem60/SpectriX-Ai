@@ -1,12 +1,13 @@
-// Live monitoring with LiveKit + one shared Modal GPU (see live/README.md).
-// The control service on Modal checks the same Firebase sign-in and roles as the API, hands out LiveKit passes and
-// starts or stops the GPU. Video goes browser -> LiveKit -> viewers and the GPU; boxes and alerts come back from the
-// GPU worker only (LiveKit refuses data from everyone else).
+// Live monitoring with LiveKit + one Modal GPU (see live/README.md). Monitoring is private to this browser profile:
+// the API checks the sign-in and this browser's key, then hands out LiveKit passes for this browser's own room and
+// starts or stops the GPU for it. Video goes browser -> LiveKit -> this browser's viewers and the GPU; boxes and
+// alerts come back from the GPU worker only (LiveKit refuses data from everyone else).
 
 import { TrackEvent, type RemoteVideoTrack } from "livekit-client";
+import { ApiError, livePost } from "./api";
 import { MONITORED_CAMERA, type CameraInfo } from "./cameras";
 
-/** The control service, or "" when live monitoring is not set up on this site (the dashboard then hides it). */
+/** The Modal service (only its clock is read here), or "" when live monitoring is not set up on this site (the dashboard then hides it). */
 export const LIVE_CONTROL_URL = (process.env.NEXT_PUBLIC_LIVE_CONTROL_URL ?? "").trim().replace(/\/+$/, "");
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -57,7 +58,8 @@ export type LiveState =
   | "reconnecting"
   | "stopping"
   | "failed"
-  | "limit";
+  | "limit"
+  | "busy"; // another browser's session holds the GPU
 
 export interface SessionState {
   state: LiveState;
@@ -81,38 +83,22 @@ export class LiveControlError extends Error {
   }
 }
 
-async function call<T>(path: string, token: string, body?: unknown): Promise<T> {
-  let r: Response;
+async function call<T>(path: string, token: string, body: unknown = {}): Promise<T> {
   try {
-    r = await fetch(`${LIVE_CONTROL_URL}${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      cache: "no-store",
-    });
-  } catch {
-    throw new LiveControlError("We can’t reach live monitoring. Check your connection and try again.");
+    return (await livePost(token, path, body)) as T;
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw new LiveControlError("We can’t reach live monitoring. Check your connection and try again.");
+    // These answers are written for the person using the page (for example "Another device is already sending this camera").
+    const own = e.code === "live_refused" || e.code === "live_disabled" || e.code === "live_unavailable";
+    throw new LiveControlError(own ? e.detail : e.message, e.status);
   }
-  const j = (await r.json().catch(() => ({}))) as { detail?: string };
-  if (!r.ok) {
-    const message =
-      r.status === 401
-        ? "Your session has ended. Sign in again to continue."
-        : r.status === 403
-          ? "Your account can’t use live monitoring. Ask your administrator."
-          : typeof j.detail === "string"
-            ? j.detail
-            : "Live monitoring isn’t available right now. Try again in a moment.";
-    throw new LiveControlError(message, r.status);
-  }
-  return j as T;
 }
 
-export const getSession = (token: string) => call<SessionState>("/api/state", token);
-export const startSession = (token: string) => call<SessionState>("/api/start", token, {});
-export const stopSession = (token: string) => call<SessionState>("/api/stop", token, {});
-/** A pass to watch (no camera) or to send this device's camera as the given dashboard camera. */
-export const joinRoom = (token: string, camera?: string) => call<JoinPass>("/api/join", token, { device: deviceId(), camera: camera ?? "" });
+export const getSession = (token: string) => call<SessionState>("state", token);
+export const startSession = (token: string) => call<SessionState>("start", token);
+export const stopSession = (token: string) => call<SessionState>("stop", token);
+/** A pass to watch this browser's room (no camera) or to send this device's camera as the given dashboard camera. */
+export const joinRoom = (token: string, camera?: string) => call<JoinPass>("join", token, { device: deviceId(), camera: camera ?? "" });
 
 /** Device clocks differ: delays are measured against the control service's clock. */
 export async function serverOffset(): Promise<number> {
