@@ -1,12 +1,13 @@
 // Report files for the Reports page. They are made in the browser from the same saved incidents the API returns, so
 // nothing is uploaded or stored. The file libraries load only when a report is created.
 
-import { fetchEvidence } from "../api";
+import { fetchEvidence, getPilot, listIdentities } from "../api";
 import { SITE_NAME, cameraName, zoneName } from "../cameras";
 import { eventLabel, snapshotUri } from "../incidents";
 import { type Period, dateTimePKT, dayToInput, periodRange, periodText } from "../insights";
 import { PERIOD_LIMIT, readPeriod } from "../useIncidentPeriod";
 import type { Incident, IncidentStatus } from "@/types/incident";
+import type { IdentityStatus } from "@/types/people";
 
 export interface ReportChoices {
   format: "pdf" | "xlsx";
@@ -29,6 +30,8 @@ export interface Report {
   /** Things a reader must know before relying on the report. */
   notices: string[];
   pictures: Map<string, Picture>;
+  /** Registered People status by incident ID (never a name). null when it is not set up in this browser. */
+  identities: Map<string, IdentityStatus> | null;
 }
 
 export const matchesReport = (i: Incident, c: Pick<ReportChoices, "camera" | "zone" | "status">) =>
@@ -68,6 +71,16 @@ async function loadPictures(items: Incident[], getToken: () => Promise<string>, 
   return out;
 }
 
+/** Registered People statuses for the pilot zone's incidents; null when there is no pilot. */
+async function loadIdentities(items: Incident[], getToken: () => Promise<string>): Promise<Map<string, IdentityStatus> | null> {
+  const pilot = await getPilot(await getToken());
+  if (!pilot) return null;
+  const ids = items.filter((i) => i.camera_id === pilot.camera_id && i.zone_id === pilot.zone_id).map((i) => i.id);
+  const out = new Map<string, IdentityStatus>();
+  for (let n = 0; n < ids.length; n += 100) for (const f of await listIdentities(await getToken(), ids.slice(n, n + 100))) out.set(f.incident_id, f.status);
+  return out;
+}
+
 /** Reads the incidents again (statuses as of now), builds the file and returns it. */
 export async function createReport(
   choices: ReportChoices,
@@ -91,6 +104,16 @@ export async function createReport(
     if (failed) notices.push(`${failed} ${failed === 1 ? "snapshot" : "snapshots"} couldn’t be downloaded. Create the report again to include ${failed === 1 ? "it" : "them"}.`);
   }
 
+  let identities: Report["identities"] = null;
+  if (choices.format === "xlsx") {
+    try {
+      identities = await loadIdentities(items, getToken);
+      if (identities) notices.push("Permission check comes from printed QR cards, which can be lent or copied. It is not proof of who entered.");
+    } catch {
+      notices.push("The permission checks couldn’t be read, so that column is left out. Create the report again to include it.");
+    }
+  }
+
   const acknowledged = items.filter((i) => i.status === "acknowledged").length;
   const report: Report = {
     choices,
@@ -107,6 +130,7 @@ export async function createReport(
     ],
     notices,
     pictures,
+    identities,
   };
 
   onProgress("Creating the file…");

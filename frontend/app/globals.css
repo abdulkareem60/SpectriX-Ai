@@ -170,3 +170,25 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Printing a check-in card prints the card only, with the code 12 cm wide. */
+@media print {
+  body:has(.print-card) * {
+    visibility: hidden;
+  }
+  .print-card,
+  .print-card * {
+    visibility: visible !important;
+  }
+  .print-card {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 13cm;
+    margin: 0;
+    padding: 0;
+  }
+  .print-card svg {
+    width: 12cm;
+    max-width: none;
+  }
+}

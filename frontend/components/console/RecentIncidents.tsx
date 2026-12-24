@@ -4,13 +4,18 @@ import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import IncidentsStateMessage from "../IncidentsStateMessage";
 import { IncidentStatusBadge } from "../IncidentBadges";
+import { IdentityBadge } from "../people/IdentityBadge";
 import StatePanel from "../StatePanel";
 import { useConsoleData } from "./ConsoleData";
 import { cameraName, zoneName } from "@/lib/cameras";
+import { useIdentities } from "@/lib/people";
 import type { IncidentsState } from "@/lib/useIncidents";
 import { entriesLabel, eventLabel } from "@/lib/incidents";
 import { agoText, clockPKT, dayPKT, useNow } from "@/lib/time";
 import type { Incident } from "@/types/incident";
+import type { IncidentIdentity } from "@/types/people";
+
+const NONE: Incident[] = [];
 
 interface Props {
   state: IncidentsState;
@@ -20,6 +25,7 @@ interface Props {
 
 export default function RecentIncidents({ state, onReview, onRetry }: Props) {
   const now = useNow();
+  const identities = useIdentities(state.phase === "ready" ? state.items : NONE);
   return (
     <section aria-label="Recent incidents" className="flex min-h-[340px] flex-col rounded-xl border border-ui-line bg-ui-side px-[15px] pb-[17px] pt-5">
       <div className="px-1">
@@ -40,7 +46,7 @@ export default function RecentIncidents({ state, onReview, onRetry }: Props) {
         ) : (
           <ul className="grid gap-x-4 md:max-xl:grid-cols-2">
             {state.items.map((inc, index) => (
-              <Row key={inc.id} incident={inc} first={index === 0} now={now} onReview={onReview} />
+              <Row key={inc.id} incident={inc} identity={identities[inc.id]} first={index === 0} now={now} onReview={onReview} />
             ))}
           </ul>
         )}
@@ -71,7 +77,7 @@ function NewIncidentsBanner() {
   );
 }
 
-function Row({ incident: inc, first, now, onReview }: { incident: Incident; first: boolean; now: number | null; onReview: Props["onReview"] }) {
+function Row({ incident: inc, identity, first, now, onReview }: { incident: Incident; identity: IncidentIdentity | undefined; first: boolean; now: number | null; onReview: Props["onReview"] }) {
   const isNew = inc.status === "new";
   const older = now !== null && now - Date.parse(inc.occurred_at) >= 86_400_000;
   return (
@@ -92,11 +98,12 @@ function Row({ incident: inc, first, now, onReview }: { incident: Incident; firs
         {clockPKT(inc.occurred_at)}
         <span className="font-normal text-ui-muted"> {now && "· "}{now ? agoText(inc.occurred_at, now) : ""}</span>
       </p>
+      {identity && <IdentityBadge identity={identity} className="mt-2" />}
       <button
         type="button"
         onClick={() => onReview(inc)}
         aria-label={`Open incident, ${cameraName(inc.camera_id)}, ${clockPKT(inc.occurred_at)}`}
-        className="group relative mt-2.5 flex items-center gap-2 text-xs font-medium leading-4 text-ui-accent after:absolute after:-inset-x-2 after:-inset-y-2.5"
+        className="group relative mt-2.5 flex w-fit items-center gap-2 text-xs font-medium leading-4 text-ui-accent after:absolute after:-inset-x-2 after:-inset-y-2.5"
       >
         Open incident <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />
       </button>

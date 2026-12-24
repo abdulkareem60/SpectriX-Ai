@@ -1,4 +1,5 @@
 import type { ApiErrorBody, Incident, IncidentList, IncidentStatus } from "@/types/incident";
+import type { Card, IncidentIdentity, Permission, Person, Pilot, Verdict } from "@/types/people";
 import type { Zone } from "@/types/zone";
 import { browserProof, PROOF_HEADER, recoverFromProofError } from "./browserKey";
 import { API_BASE_URL } from "./config";
@@ -261,3 +262,40 @@ export const sendTestPush = (token: string, endpoint: string) => command("/v1/pu
 
 /** POST to the API's live-monitoring controls (/v1/live/...). Errors are ApiError; `detail` holds the API's message. */
 export const livePost = (token: string, path: string, json: unknown = {}) => request(`/v1/live/${path}`, { token, method: "POST", json });
+
+// ------------------------------------------------------------------ Registered People (backend/app/schemas/people.py)
+/** The pilot's camera, zone and check-in spot in this browser; null when not set up, or when the API does not have it. */
+export async function getPilot(token: string): Promise<Pilot | null> {
+  try {
+    return (await request("/v1/people/pilot", { token })) as Pilot | null;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+export const savePilot = (token: string, pilot: Omit<Pilot, "updated_at">) => request("/v1/people/pilot", { token, method: "PUT", json: pilot }) as Promise<Pilot>;
+
+export async function listPeople(token: string): Promise<Person[]> {
+  const body = (await request("/v1/people", { token })) as { items?: Person[] } | null;
+  if (!Array.isArray(body?.items)) throw new ApiError("bad_response", "The people list from the API is not in the expected shape.");
+  return body.items;
+}
+const person = (id: string, path = "") => `/v1/people/${encodeURIComponent(id)}${path}`;
+export const registerPerson = (token: string, display_name: string, notice_version: string) =>
+  request("/v1/people", { token, method: "POST", json: { display_name, notice_version, adult: true, consent: true } }) as Promise<Person>;
+export const withdrawPerson = (token: string, id: string) => request(person(id, "/withdraw"), { token, method: "POST" }) as Promise<Person>;
+export const issueCard = (token: string, id: string) => request(person(id, "/card"), { token, method: "POST" }) as Promise<Card>;
+export const cancelCard = (token: string, id: string) => command(person(id, "/card/cancel"), { token, method: "POST" });
+export const givePermission = (token: string, id: string, p: Pick<Permission, "camera_id" | "zone_id" | "valid_from" | "valid_to">) =>
+  request(person(id, "/permissions"), { token, method: "POST", json: p }) as Promise<Permission>;
+export const revokePermission = (token: string, id: string, permission: string) =>
+  request(person(id, `/permissions/${encodeURIComponent(permission)}/revoke`), { token, method: "POST" }) as Promise<Permission>;
+
+/** GET /v1/identity: up to 100 of this browser's incidents. Incidents outside the pilot are left out. */
+export async function listIdentities(token: string, ids: string[], signal?: AbortSignal): Promise<IncidentIdentity[]> {
+  if (!ids.length) return [];
+  const body = (await request(`/v1/identity?ids=${ids.join(",")}`, { token, signal })) as { items?: IncidentIdentity[] } | null;
+  return Array.isArray(body?.items) ? body.items : [];
+}
+export const reviewIdentity = (token: string, incidentId: string, verdict: Verdict) =>
+  request(`/v1/incidents/${encodeURIComponent(incidentId)}/identity/review`, { token, method: "POST", json: { verdict } }) as Promise<IncidentIdentity>;

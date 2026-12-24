@@ -7,6 +7,7 @@ import IncidentsStateMessage from "@/components/IncidentsStateMessage";
 import { IncidentStatusBadge } from "@/components/IncidentBadges";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
+import { IdentityBadge } from "@/components/people/IdentityBadge";
 import StatePanel, { quietButton, solidButton } from "@/components/StatePanel";
 import { useConsoleData } from "@/components/console/ConsoleData";
 import IncidentFiltersDialog, { type IncidentFilters, dateOptions } from "@/components/console/IncidentFiltersDialog";
@@ -15,12 +16,14 @@ import { getIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
 import { entriesLabel, EVENT_TYPES, eventLabel, matchesSearch, shortId } from "@/lib/incidents";
+import { useIdentities } from "@/lib/people";
 import { usePageShortcuts } from "@/lib/shortcuts";
 import { clockPKT, dayPKT, useNow } from "@/lib/time";
 import { useIncidents } from "@/lib/useIncidents";
 import type { EventType, Incident, IncidentStatus } from "@/types/incident";
 
 const PAGE_SIZE = 25;
+const NONE: Incident[] = [];
 
 export default function IncidentsPage() {
   const [filters, setFilters] = useState<IncidentFilters>({});
@@ -61,7 +64,8 @@ export default function IncidentsPage() {
     };
   }, [signedIn, getToken]);
 
-  const loaded = state.phase === "ready" ? state.items : [];
+  const loaded = state.phase === "ready" ? state.items : NONE;
+  const identities = useIdentities(loaded);
   const items = loaded.filter((i) => matchesSearch(i, query) && (!filters.type || i.event_type === filters.type));
   // Remember every camera seen, so the filter keeps its options once the list is narrowed to one camera.
   const unseen = [...new Set(loaded.map((i) => i.camera_id))].filter((c) => !cameras.includes(c));
@@ -291,7 +295,12 @@ export default function IncidentsPage() {
                         <span className="block text-sm font-medium leading-[17px]">{clockPKT(inc.occurred_at)}</span>
                         <span className="mt-[7px] block text-xs leading-4 text-ui-muted">{dayPKT(inc.occurred_at)}</span>
                       </td>
-                      <td><IncidentStatusBadge status={inc.status} /></td>
+                      <td>
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <IncidentStatusBadge status={inc.status} />
+                          <IdentityBadge identity={identities[inc.id]} />
+                        </span>
+                      </td>
                       <td className="w-[110px] text-right">
                         <button
                           type="button"
@@ -323,7 +332,10 @@ export default function IncidentsPage() {
                         <span className="block truncate text-[13px] leading-4">{[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")}</span>
                         <span className="mt-2 block truncate text-xs leading-4 text-ui-muted">{[entriesLabel(inc), zoneName(inc.zone_id)].filter(Boolean).join(" · ")}</span>
                       </span>
-                      <IncidentStatusBadge status={inc.status} className="shrink-0" />
+                      <span className="flex shrink-0 flex-col items-end gap-1.5">
+                        <IncidentStatusBadge status={inc.status} />
+                        <IdentityBadge identity={identities[inc.id]} />
+                      </span>
                     </span>
                     <span className="mt-3.5 flex items-center justify-between gap-3">
                       <span className="tabular-nums">

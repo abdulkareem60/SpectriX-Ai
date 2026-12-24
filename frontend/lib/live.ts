@@ -56,6 +56,7 @@ export const nowMs = (): number => performance.timeOrigin + performance.now();
 export class LiveStream {
   private incidentHandlers = new Set<Handler<IncidentPush>>();
   private detectionHandlers = new Set<Handler<DetectionFrame>>();
+  private identityHandlers = new Set<Handler<{ incident_id: string }>>();
   private statusHandlers = new Set<(s: StreamStatus) => void>();
   private controller: AbortController | null = null;
   private stopped = false;
@@ -69,6 +70,12 @@ export class LiveStream {
   onIncident(h: Handler<IncidentPush>): () => void {
     this.incidentHandlers.add(h);
     return () => this.incidentHandlers.delete(h);
+  }
+
+  /** A check-in result arrived for an incident (the alert itself came earlier, as `incident`). */
+  onIdentity(h: Handler<{ incident_id: string }>): () => void {
+    this.identityHandlers.add(h);
+    return () => this.identityHandlers.delete(h);
   }
 
   onDetections(h: Handler<DetectionFrame>): () => void {
@@ -158,6 +165,7 @@ export class LiveStream {
       return;
     }
     if (event === "incident") this.incidentHandlers.forEach((h) => h(parsed as IncidentPush, receivedAt));
+    else if (event === "identity") this.identityHandlers.forEach((h) => h(parsed as { incident_id: string }, receivedAt));
     else if (event === "detections") this.detectionHandlers.forEach((h) => h(parsed as DetectionFrame, receivedAt));
   }
 }

@@ -1,9 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../AuthProvider";
+import { getPilot } from "@/lib/api";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
 import { type LiveStream, type StreamStatus, useLiveStream, useStreamStatus } from "@/lib/live";
 import { useIncidents } from "@/lib/useIncidents";
+import type { Pilot } from "@/types/people";
 
 // Alerts are pushed over the live stream as soon as they are stored; the periodic refresh is only a safety net
 // (and the fallback while the stream is reconnecting).
@@ -20,6 +23,9 @@ interface ConsoleData {
   unhandled: ReturnType<typeof useIncidents>;
   /** "3", "100+", or null while the number is not known. */
   newCount: string | null;
+  /** Registered People in this browser: its camera, zone and spot, or null when it is not set up. */
+  pilot: Pilot | null;
+  setPilot: (pilot: Pilot | null) => void;
   /** Opens the help dialog. */
   openHelp: () => void;
 }
@@ -35,13 +41,32 @@ export function ConsoleDataProvider({ onHelp, children }: { onHelp: () => void; 
   const { state } = unhandled;
   const newCount = state.phase === "ready" ? `${state.items.length}${state.nextCursor ? "+" : ""}` : null;
 
+  const { state: auth, getToken } = useAuth();
+  const uid = auth.status === "signed-in" ? auth.user.uid : null;
+  const [pilot, setPilot] = useState<Pilot | null>(null);
+  useEffect(() => {
+    if (!uid) return;
+    let current = true;
+    void (async () => {
+      try {
+        const p = await getPilot(await getToken());
+        if (current) setPilot(p);
+      } catch {
+        /* incidents show without an identity status */
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [uid, getToken]);
+
   const help = useRef(onHelp);
   useEffect(() => {
     help.current = onHelp;
   });
   const openHelp = useCallback(() => help.current(), []);
 
-  const value = useMemo(() => ({ live, streamStatus, refreshMs, unhandled, newCount, openHelp }), [live, streamStatus, refreshMs, unhandled, newCount, openHelp]);
+  const value = useMemo(() => ({ live, streamStatus, refreshMs, unhandled, newCount, pilot, setPilot, openHelp }), [live, streamStatus, refreshMs, unhandled, newCount, pilot, openHelp]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

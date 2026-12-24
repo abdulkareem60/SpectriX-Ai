@@ -1,45 +1,39 @@
 "use client";
 
-import { FileCheck, Loader, Lock } from "lucide-react";
+import { Loader, Lock } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import PageHeader from "@/components/PageHeader";
 import { card } from "@/components/insights/InsightsControls";
 import { isSupervisor } from "@/components/navigation";
+import PeopleManager from "@/components/people/PeopleManager";
 
-/**
- * Registered people (consented recognition at one recognition point). Nothing behind this page exists yet: there is
- * no people, consent or recognition API, and recognition has not been approved. So the page shows the design's
- * "isn't set up" state rather than an empty list that would suggest the feature works.
- */
+/** Registered People pilot: one camera and zone, printed QR cards, operator review. The API decides access. */
 export default function PeoplePage() {
   const { state: auth } = useAuth();
   const allowed = auth.status === "signed-in" && isSupervisor(auth.role);
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <PageHeader title="Registered people" subtitle="People who agreed to be recognised. Recognition never cancels an incident." />
-
-      <section className={`${card} mt-6 flex min-h-[380px] flex-col items-center justify-center px-6 py-12 text-center`} role="status" data-testid="people-state">
-        {auth.status === "loading" ? (
-          <p className="flex items-center gap-2.5 text-[13px] text-ui-muted">
-            <Loader size={18} className="animate-spin" /> Loading…
-          </p>
-        ) : (
-          <>
-            <span className="flex size-16 items-center justify-center rounded-xl bg-ui-control text-ui-muted">
-              {allowed ? <FileCheck size={26} strokeWidth={1.5} /> : <Lock size={26} strokeWidth={1.5} />}
-            </span>
-            <h2 className="mt-6 text-lg font-semibold sm:text-xl">
-              {allowed ? "Registered people isn’t set up" : "Registered people is for supervisors and administrators"}
-            </h2>
-            <p className="mt-2.5 max-w-[460px] text-[13px] leading-[18px] text-ui-muted">
-              {allowed
-                ? "Recognising registered people needs an approved recognition point and consent policy. Contact your administrator."
-                : "Ask a supervisor or administrator if you need to register someone or update their consent."}
+      <PageHeader title="Registered people" subtitle="People who agreed to check in with a card. A check-in never cancels an alert." />
+      {allowed ? (
+        <PeopleManager />
+      ) : (
+        <section className={`${card} mt-6 flex min-h-[380px] flex-col items-center justify-center px-6 py-12 text-center`} role="status" data-testid="people-state">
+          {auth.status === "loading" ? (
+            <p className="flex items-center gap-2.5 text-[13px] text-ui-muted">
+              <Loader size={18} className="animate-spin" /> Loading…
             </p>
-          </>
-        )}
-      </section>
+          ) : (
+            <>
+              <span className="flex size-16 items-center justify-center rounded-xl bg-ui-control text-ui-muted">
+                <Lock size={26} strokeWidth={1.5} />
+              </span>
+              <h2 className="mt-6 text-lg font-semibold sm:text-xl">Registered people is for supervisors and administrators</h2>
+              <p className="mt-2.5 max-w-[460px] text-[13px] leading-[18px] text-ui-muted">Ask a supervisor or administrator if you need to register someone or update their consent.</p>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

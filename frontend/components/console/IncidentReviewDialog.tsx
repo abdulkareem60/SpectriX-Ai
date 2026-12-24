@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { useAuth } from "../AuthProvider";
 import { EvidenceImage } from "../EvidenceImage";
 import { IncidentStatusBadge, ReviewOutcomeLabel } from "../IncidentBadges";
+import IdentityReview from "../people/IdentityReview";
 import Dialog, { CloseButton } from "./Dialog";
 import { acknowledgeIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
@@ -83,6 +84,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
               ))}
             </div>
           )}
+          <IdentityReview incident={incident} />
         </div>
 
         <div className="mt-3 lg:mt-0">
