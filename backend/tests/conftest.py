@@ -15,6 +15,7 @@ from app.browsers import BrowserRegistry, ReplayGuard
 from app.config import Settings, get_settings
 from app.dependencies import (
     get_browser_registry,
+    get_document_store,
     get_evidence_repository,
     get_live_hub,
     get_live_runner,
@@ -28,6 +29,7 @@ from app.dependencies import (
 from app.main import create_app
 from app.repositories.memory import (
     MemoryBrowserRepository,
+    MemoryDocumentStore,
     MemoryEvidenceRepository,
     MemoryIncidentRepository,
     MemoryPushRepository,
@@ -147,6 +149,8 @@ def app(settings: Settings, repo: MemoryIncidentRepository, zone_repo: MemoryZon
         browsers: BrowserRegistry, sessions: SessionRegistry, runner: FakeRunner):
     app = create_app()
     guard = ReplayGuard()
+    documents = MemoryDocumentStore()
+    app.dependency_overrides[get_document_store] = lambda: documents
     app.dependency_overrides[get_browser_registry] = lambda: browsers
     app.dependency_overrides[get_replay_guard] = lambda: guard
     app.dependency_overrides[get_session_registry] = lambda: sessions

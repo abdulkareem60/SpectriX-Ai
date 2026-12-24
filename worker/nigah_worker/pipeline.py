@@ -13,10 +13,10 @@ from typing import Any, Protocol
 import numpy as np
 
 from .annotate import VideoSink, draw
-from .detection import PersonTracker
+from .detection import PersonTracker, TrackedPerson
 from .events import build_event, new_session_id
 from .live import detection_payload, snapshot_ref
-from .rules import RestrictedZoneRule
+from .rules import RestrictedZoneRule, ZoneEntry
 from .sources import Frame
 from .zones import Zone
 
@@ -51,6 +51,13 @@ class EvidenceSink(Protocol):
     """Receives the analysed frame behind each alert (see live.EvidenceUploader). Must not block."""
 
     def submit(self, camera_id: str, event_id: str, image: np.ndarray, captured_at: datetime) -> None: ...
+
+
+class IdentitySink(Protocol):
+    """Links check-ins at the check-in spot to entries (see checkin.py). Called after the entries were published."""
+
+    def observe(self, image: np.ndarray, people: list[TrackedPerson], now: datetime, width: int, height: int, session: str,
+                entries: list[tuple[ZoneEntry, dict[str, Any]]]) -> None: ...
 
 
 class EventLog:
@@ -88,6 +95,7 @@ def run_pipeline(
     preview: PreviewSink | None = None,
     detections: DetectionSink | None = None,
     evidence: EvidenceSink | None = None,
+    identity: IdentitySink | None = None,
 ) -> RunStats:
     stats = RunStats()
     sink: VideoSink | None = None
@@ -118,6 +126,7 @@ def run_pipeline(
             entries = rule.update(people, frame.captured_at, w, h)
             stats.incidents += sum(not e.joined for e in entries)
             snapshot = draw(frame.image, rule.zones, people, rule, "alert", stats.incidents) if entries and evidence else None
+            published: list[tuple[ZoneEntry, dict[str, Any]]] = []
             for entry in entries:
                 event = build_event(entry, camera_id, session_id)
                 if evidence is not None:
@@ -130,9 +139,16 @@ def run_pipeline(
                 publish(event)  # first, so the snapshot upload never delays the alert
                 if evidence and snapshot is not None:
                     evidence.submit(camera_id, event["event_id"], snapshot, frame.captured_at)
+                published.append((entry, event))
             if detections is not None:
                 inside = {p.track_id for p in people if any(rule.is_inside(p.track_id, z.id) for z in rule.zones)}
                 detections.submit(detection_payload(frame.index, frame.captured_at, datetime.now(UTC), w, h, people, inside, rule.zones))
+
+            if identity is not None:  # after the alerts and boxes; a failure here only means "Not confirmed"
+                try:
+                    identity.observe(frame.image, people, frame.captured_at, w, h, session_id, published)
+                except Exception:
+                    log.exception("Check-in linking failed on this frame; alerts are not affected")
 
             # Events are already handed to the publisher above, so the preview never delays an alert.
             preview_due = preview is not None and preview.due()

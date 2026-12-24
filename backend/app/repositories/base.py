@@ -130,6 +130,31 @@ class PushRepository(Protocol):
         ...
 
 
+class DocumentStore(Protocol):
+    """Small records of one browser owner (Registered People). Every call names the owner; there is no way to read
+    across owners."""
+
+    def get(self, owner_id: str, kind: str, doc_id: str) -> dict[str, Any] | None: ...
+
+    def get_many(self, owner_id: str, kind: str, doc_ids: list[str]) -> dict[str, dict[str, Any]]: ...
+
+    def find(self, owner_id: str, kind: str, field: str | None = None, value: Any = None) -> list[dict[str, Any]]:
+        """All records of a kind, or those whose `field` equals `value`."""
+        ...
+
+    def create(self, owner_id: str, kind: str, doc_id: str, doc: dict[str, Any]) -> bool:
+        """Store once. False (and the stored record stays) if it already exists."""
+        ...
+
+    def set(self, owner_id: str, kind: str, doc_id: str, doc: dict[str, Any]) -> None: ...
+
+    def update(self, owner_id: str, kind: str, doc_id: str, apply: Callable[[dict[str, Any] | None], dict[str, Any]]) -> dict[str, Any]:
+        """Atomically replace the record with apply(stored record or None)."""
+        ...
+
+    def delete(self, owner_id: str, kind: str, doc_id: str) -> None: ...
+
+
 # ---------------------------------------------------------------- zones
 SaveOutcome = Literal["created", "updated"]
 

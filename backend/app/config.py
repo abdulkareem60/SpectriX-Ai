@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # "firestore" for real use (cloud or emulator); "memory" only for quick local experiments and tests.
     storage_backend: Literal["firestore", "memory"] = "firestore"
 
+    # Put before every collection name, for example "staging_". Two servers on one Firebase project must not share
+    # collections when one of them runs an older version: that version does not know that incidents are private.
+    firestore_collection_prefix: str = Field(default="", pattern=r"^([a-z][a-z0-9]{0,18}_)?$")
+
     # Shared secrets accepted in the X-Worker-Key header. Comma-separated so keys can be rotated.
     # Empty means event ingestion is disabled.
     worker_api_keys: SecretStr = SecretStr("")

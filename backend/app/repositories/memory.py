@@ -1,6 +1,8 @@
 """In-process storage for tests and quick experiments. Data is lost when the process stops."""
 
 import threading
+from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -119,6 +121,46 @@ class MemorySessionRepository:
             s = self._items.get(session_id)
             if s is not None and s.ended_at is None:
                 self._items[session_id] = replace(s, ended_at=at)
+
+
+class MemoryDocumentStore:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._docs: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+
+    def get(self, owner_id: str, kind: str, doc_id: str) -> dict[str, Any] | None:
+        return self.get_many(owner_id, kind, [doc_id]).get(doc_id)
+
+    def get_many(self, owner_id: str, kind: str, doc_ids: list[str]) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            docs = self._docs.get((owner_id, kind), {})
+            return {i: deepcopy(docs[i]) for i in doc_ids if i in docs}
+
+    def find(self, owner_id: str, kind: str, field: str | None = None, value: Any = None) -> list[dict[str, Any]]:
+        with self._lock:
+            return [deepcopy(d) for d in self._docs.get((owner_id, kind), {}).values() if field is None or d.get(field) == value]
+
+    def create(self, owner_id: str, kind: str, doc_id: str, doc: dict[str, Any]) -> bool:
+        with self._lock:
+            docs = self._docs.setdefault((owner_id, kind), {})
+            if doc_id in docs:
+                return False
+            docs[doc_id] = deepcopy(doc)
+            return True
+
+    def set(self, owner_id: str, kind: str, doc_id: str, doc: dict[str, Any]) -> None:
+        with self._lock:
+            self._docs.setdefault((owner_id, kind), {})[doc_id] = deepcopy(doc)
+
+    def update(self, owner_id: str, kind: str, doc_id: str, apply: Callable[[dict[str, Any] | None], dict[str, Any]]) -> dict[str, Any]:
+        with self._lock:
+            docs = self._docs.setdefault((owner_id, kind), {})
+            docs[doc_id] = deepcopy(apply(deepcopy(docs.get(doc_id))))
+            return deepcopy(docs[doc_id])
+
+    def delete(self, owner_id: str, kind: str, doc_id: str) -> None:
+        with self._lock:
+            self._docs.get((owner_id, kind), {}).pop(doc_id, None)
 
 
 def _matches(i: Incident, owner_id: str, f: IncidentFilters) -> bool:

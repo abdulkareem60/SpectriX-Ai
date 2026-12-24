@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 from livekit import rtc
 
+from nigah_worker.checkin import CheckinService
 from nigah_worker.events import new_session_id
 from nigah_worker.live import EvidenceUploader
 from nigah_worker.preview import PreviewUploader
@@ -150,12 +151,15 @@ class Camera:
         self.zones_loaded = worker.api is None
         self.sync: ZoneSync | None = None
         self.preview: PreviewUploader | None = None
+        self.checkin: CheckinService | None = None
         api = worker.api
         if api:
             self.sync = ZoneSync(ZoneApiClient(api.url, api.key, timeout=70.0), camera_id, Path(api.work_dir) / f"zones-{camera_id}.json",
                                  api.zone_poll_seconds, self.stop)
             self.preview = PreviewUploader(api.url, api.key, camera_id)
             self.preview.start()
+            self.checkin = CheckinService(api.url, api.key, camera_id, self.rule.anchor, api.zone_poll_seconds)
+            self.checkin.start()
         self.thread = threading.Thread(target=self._run, name=f"cam-{camera_id}", daemon=True)
         self.thread.start()
 
@@ -245,7 +249,7 @@ class Camera:
         while not self.stop.is_set():  # an error must never leave a camera unmonitored
             try:
                 run_pipeline(self.frames(), self.tracker, self.rule, self._publish, self.id, new_session_id(), self.stop,
-                             zone_update=self._zones, detections=self, preview=self.preview, evidence=self.worker.evidence,
+                             zone_update=self._zones, detections=self, preview=self.preview, evidence=self.worker.evidence, identity=self.checkin,
                              frame_check=self.sync.check_frame if self.sync else None)
             except Exception as e:  # noqa: BLE001 - shown in the status and retried
                 self.error, self.failures = f"{type(e).__name__}: {e}", self.failures + 1
@@ -257,7 +261,7 @@ class Camera:
         with self.cond:
             self.cond.notify()
         self.thread.join(timeout=5)
-        for part in (self.preview, self.sync):
+        for part in (self.checkin, self.preview, self.sync):
             if part is not None:
                 try:
                     part.close()
@@ -374,7 +378,7 @@ class RoomWorker:
             recent = [t for t in list(c.times)[-200:] if t[2] > now - 5]
             cams[c.id] = {"live": now - c.last_received < 5, "analysed_fps": round(len(recent) / 5, 1), "size": c.size, "error": c.error, "failures": c.failures,
                           "seconds_since_analysed": round(now - c.last_analysed, 1), "received": c.received, "analysed": c.analysed,
-                          "unlabelled": c.unlabelled, "device": c.device, "zones_loaded": getattr(c, "zones_loaded", True), "zones": [{"id": z.id, "name": z.name, "points": z.points} for z in c.rule.zones]}
+                          "unlabelled": c.unlabelled, "device": c.device, "check_in": c.checkin.status() if c.checkin else None, "zones_loaded": getattr(c, "zones_loaded", True), "zones": [{"id": z.id, "name": z.name, "points": z.points} for z in c.rule.zones]}
         return {"cameras": cams, "alerts": len(self.alerts), "connected": self.connected, "at": round(now * 1000)}
 
     async def close(self) -> None:

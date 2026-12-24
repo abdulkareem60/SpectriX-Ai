@@ -36,6 +36,7 @@ from ..dependencies import (
     get_incident_service,
     get_live_hub,
     get_live_runner,
+    get_people_service,
     get_preview_store,
     get_push_service,
     get_replay_guard,
@@ -61,6 +62,22 @@ from ..schemas.incidents import (
     IncidentStatus,
 )
 from ..schemas.live import DetectionFrame, LiveVideo
+from ..schemas.people import (
+    Card,
+    CheckinReport,
+    EntryReport,
+    IdentityList,
+    IncidentIdentity,
+    PeopleList,
+    Permission,
+    PermissionCreate,
+    PersonCreate,
+    PersonDetail,
+    Pilot,
+    PilotSave,
+    ReviewRequest,
+    WorkerCheckinPoint,
+)
 from ..schemas.push import PushConfig, PushEndpoint, PushSubscribe
 from ..schemas.zones import WorkerZoneList, ZoneList, ZoneV1
 from ..security import (
@@ -74,6 +91,7 @@ from ..security import (
 from ..services.evidence import EvidenceService, parse_file_name
 from ..services.incidents import IncidentService
 from ..services.live import LiveHub, sse
+from ..services.people import PeopleService
 from ..services.previews import PreviewStore
 from ..services.push import PushService
 from ..services.runner import LiveRunner
@@ -488,4 +506,105 @@ def worker_session_end(source: Ingest, sessions: Sessions) -> Response:
     """The GPU worker reports that its session ended (with the session's own ingest token)."""
     if source.session_id:
         sessions.end(source.session_id)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- Registered People (pilot: one camera, one zone)
+# All of it belongs to this browser, like zones. Supervisors and admins make changes and see names; every operator
+# sees an incident's identity status and can review it.
+People = Annotated[PeopleService, Depends(get_people_service)]
+PersonId = Annotated[str, Path(pattern=r"^per_[0-9a-f]{24}$")]
+PermissionId = Annotated[str, Path(pattern=r"^prm_[0-9a-f]{24}$")]
+
+
+@v1.get("/people/pilot", tags=["people"], response_model=Pilot | None)
+def get_pilot(browser: Browser, people: People) -> Pilot | None:
+    """The pilot's camera, zone and check-in spot, or null when it is not set up in this browser."""
+    return people.pilot(browser.owner_id)
+
+
+@v1.put("/people/pilot", tags=["people"], response_model=Pilot)
+def put_pilot(body: PilotSave, _: ZoneEditor, browser: Browser, people: People) -> Pilot:
+    return people.save_pilot(browser.owner_id, browser.browser_id, body)
+
+
+@v1.get("/people", tags=["people"], response_model=PeopleList)
+def list_people(_: ZoneEditor, browser: Browser, people: People) -> PeopleList:
+    return PeopleList(items=people.people(browser.owner_id))
+
+
+@v1.post("/people", tags=["people"], response_model=PersonDetail, status_code=201)
+def register_person(body: PersonCreate, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
+    """Register an adult who agreed to the notice. This gives no permission and no card."""
+    return people.register(browser.owner_id, browser.browser_id, body)
+
+
+@v1.post("/people/{person_id}/withdraw", tags=["people"], response_model=PersonDetail)
+def withdraw_person(person_id: PersonId, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
+    """Consent withdrawn: erases the name, the card and every permission. It cannot be undone."""
+    return people.withdraw(browser.owner_id, browser.browser_id, person_id)
+
+
+@v1.post("/people/{person_id}/card", tags=["people"], response_model=Card)
+def issue_card(person_id: PersonId, response: Response, _: ZoneEditor, browser: Browser, people: People) -> Card:
+    """A new QR card, shown once. The person's earlier card stops working."""
+    response.headers["Cache-Control"] = "no-store"
+    return people.issue_card(browser.owner_id, browser.browser_id, person_id)
+
+
+@v1.post("/people/{person_id}/card/cancel", tags=["people"], status_code=204)
+def cancel_card(person_id: PersonId, _: ZoneEditor, browser: Browser, people: People) -> Response:
+    people.cancel_card(browser.owner_id, browser.browser_id, person_id)
+    return Response(status_code=204)
+
+
+@v1.post("/people/{person_id}/permissions", tags=["people"], response_model=Permission, status_code=201)
+def give_permission(person_id: PersonId, body: PermissionCreate, _: ZoneEditor, browser: Browser, people: People) -> Permission:
+    return people.permit(browser.owner_id, browser.browser_id, person_id, body)
+
+
+@v1.post("/people/{person_id}/permissions/{permission_id}/revoke", tags=["people"], response_model=Permission)
+def revoke_permission(person_id: PersonId, permission_id: PermissionId, _: ZoneEditor, browser: Browser, people: People) -> Permission:
+    return people.revoke(browser.owner_id, browser.browser_id, person_id, permission_id)
+
+
+@v1.get("/identity", tags=["people"], response_model=IdentityList)
+def list_identity(browser: Browser, people: People,
+                  ids: Annotated[str, Query(max_length=3000, pattern=r"^inc_[0-9a-f]{24}(,inc_[0-9a-f]{24}){0,99}$")]) -> IdentityList:
+    """Identity status of up to 100 of this browser's incidents. Incidents outside the pilot are left out."""
+    return IdentityList(items=people.identities(browser.owner_id, ids.split(",")))
+
+
+@v1.post("/incidents/{incident_id}/identity/review", tags=["people"], response_model=IncidentIdentity)
+def review_identity(incident_id: str, body: ReviewRequest, browser: Browser, people: People) -> IncidentIdentity:
+    """The operator's own look at the snapshot: is this the person on the card? Any answer but "same person" makes the
+    incident "not confirmed"."""
+    return people.review(browser.owner_id, browser.browser_id, incident_id, body.verdict)
+
+
+def _session_owner(source: IngestSource) -> str:
+    if source.owner_id is None:
+        raise ApiError(403, "session_required", "Registered People works only with a monitoring session.")
+    return source.owner_id
+
+
+@v1.get("/worker/cameras/{camera_id}/check-in", tags=["worker"], response_model=WorkerCheckinPoint)
+def worker_checkin_point(camera_id: CameraId, source: Ingest, people: People) -> WorkerCheckinPoint:
+    return people.worker_point(source.owner_id, camera_id)
+
+
+@v1.post("/worker/cameras/{camera_id}/check-ins", tags=["worker"], status_code=204)
+def worker_checkin(camera_id: CameraId, body: CheckinReport, source: Ingest, people: People) -> Response:
+    """A card read at the check-in spot. The answer never says whose card it is."""
+    people.record_checkin(_session_owner(source), camera_id, body)
+    return Response(status_code=204)
+
+
+@v1.post("/worker/cameras/{camera_id}/entries", tags=["worker"], status_code=204)
+def worker_entry(camera_id: CameraId, body: EntryReport, source: Ingest, people: People, hub: Hub) -> Response:
+    """How an entry links to a check-in. Sent after the event, which has already alerted."""
+    owner = _session_owner(source)
+    incident_id = people.record_entry(owner, camera_id, body)
+    if incident_id:
+        hub.publish("identity", {"incident_id": incident_id}, owner_id=owner)
     return Response(status_code=204)

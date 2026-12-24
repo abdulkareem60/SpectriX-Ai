@@ -8,6 +8,7 @@ from fastapi import Depends
 from .browsers import BrowserRegistry, ReplayGuard
 from .config import Settings, get_settings
 from .repositories.base import (
+    DocumentStore,
     EvidenceRepository,
     IncidentRepository,
     PushRepository,
@@ -15,6 +16,7 @@ from .repositories.base import (
 )
 from .repositories.memory import (
     MemoryBrowserRepository,
+    MemoryDocumentStore,
     MemoryEvidenceRepository,
     MemoryIncidentRepository,
     MemoryPushRepository,
@@ -24,6 +26,7 @@ from .repositories.memory import (
 from .services.evidence import EvidenceService
 from .services.incidents import IncidentService
 from .services.live import LiveHub
+from .services.people import PeopleService
 from .services.previews import PreviewStore
 from .services.push import PushService, WebPushSender
 from .services.runner import HttpLiveRunner, LiveRunner
@@ -32,16 +35,16 @@ from .services.zones import ZoneService
 
 
 @lru_cache
-def _repository_for(backend: str, project_id: str) -> IncidentRepository:
+def _repository_for(backend: str, project_id: str, prefix: str) -> IncidentRepository:
     if backend == "memory":
         return MemoryIncidentRepository()
     from .repositories.firestore import FirestoreIncidentRepository, make_client
 
-    return FirestoreIncidentRepository(make_client(project_id))
+    return FirestoreIncidentRepository(make_client(project_id, prefix))
 
 
 def get_repository(settings: Annotated[Settings, Depends(get_settings)]) -> IncidentRepository:
-    return _repository_for(settings.storage_backend, settings.firebase_project_id)
+    return _repository_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix)
 
 
 def get_incident_service(
@@ -52,16 +55,16 @@ def get_incident_service(
 
 
 @lru_cache
-def _zone_repository_for(backend: str, project_id: str) -> ZoneRepository:
+def _zone_repository_for(backend: str, project_id: str, prefix: str) -> ZoneRepository:
     if backend == "memory":
         return MemoryZoneRepository()
     from .repositories.firestore import FirestoreZoneRepository, make_client
 
-    return FirestoreZoneRepository(make_client(project_id))
+    return FirestoreZoneRepository(make_client(project_id, prefix))
 
 
 def get_zone_repository(settings: Annotated[Settings, Depends(get_settings)]) -> ZoneRepository:
-    return _zone_repository_for(settings.storage_backend, settings.firebase_project_id)
+    return _zone_repository_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix)
 
 
 def get_zone_service(repo: Annotated[ZoneRepository, Depends(get_zone_repository)]) -> ZoneService:
@@ -85,16 +88,16 @@ def get_live_hub() -> LiveHub:
 
 
 @lru_cache
-def _evidence_repository_for(backend: str, project_id: str) -> EvidenceRepository:
+def _evidence_repository_for(backend: str, project_id: str, prefix: str) -> EvidenceRepository:
     if backend == "memory":
         return MemoryEvidenceRepository()
     from .repositories.firestore import FirestoreEvidenceRepository, make_client
 
-    return FirestoreEvidenceRepository(make_client(project_id))
+    return FirestoreEvidenceRepository(make_client(project_id, prefix))
 
 
 def get_evidence_repository(settings: Annotated[Settings, Depends(get_settings)]) -> EvidenceRepository:
-    return _evidence_repository_for(settings.storage_backend, settings.firebase_project_id)
+    return _evidence_repository_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix)
 
 
 def get_evidence_service(repo: Annotated[EvidenceRepository, Depends(get_evidence_repository)]) -> EvidenceService:
@@ -102,16 +105,16 @@ def get_evidence_service(repo: Annotated[EvidenceRepository, Depends(get_evidenc
 
 
 @lru_cache
-def _push_repository_for(backend: str, project_id: str) -> PushRepository:
+def _push_repository_for(backend: str, project_id: str, prefix: str) -> PushRepository:
     if backend == "memory":
         return MemoryPushRepository()
     from .repositories.firestore import FirestorePushRepository, make_client
 
-    return FirestorePushRepository(make_client(project_id))
+    return FirestorePushRepository(make_client(project_id, prefix))
 
 
 def get_push_repository(settings: Annotated[Settings, Depends(get_settings)]) -> PushRepository:
-    return _push_repository_for(settings.storage_backend, settings.firebase_project_id)
+    return _push_repository_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix)
 
 
 @lru_cache
@@ -133,17 +136,17 @@ def get_push_service(
 
 # ---------------------------------------------------------------- browser keys, sessions, live runner
 @lru_cache
-def _browser_registry_for(backend: str, project_id: str, per_day: int) -> BrowserRegistry:
+def _browser_registry_for(backend: str, project_id: str, prefix: str, per_day: int) -> BrowserRegistry:
     if backend == "memory":
         return BrowserRegistry(MemoryBrowserRepository(), per_day=per_day)
     from .repositories.firestore import FirestoreBrowserRepository, make_client
 
-    return BrowserRegistry(FirestoreBrowserRepository(make_client(project_id)), per_day=per_day)
+    return BrowserRegistry(FirestoreBrowserRepository(make_client(project_id, prefix)), per_day=per_day)
 
 
 def get_browser_registry(settings: Annotated[Settings, Depends(get_settings)]) -> BrowserRegistry:
     """One per process: it caches browser records (Firestore reads cost quota). Tests override this."""
-    return _browser_registry_for(settings.storage_backend, settings.firebase_project_id, settings.browser_registrations_per_day)
+    return _browser_registry_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix, settings.browser_registrations_per_day)
 
 
 _replay_guard = ReplayGuard()
@@ -154,18 +157,40 @@ def get_replay_guard() -> ReplayGuard:
 
 
 @lru_cache
-def _session_registry_for(backend: str, project_id: str, grace: int) -> SessionRegistry:
+def _session_registry_for(backend: str, project_id: str, prefix: str, grace: int) -> SessionRegistry:
     if backend == "memory":
         return SessionRegistry(MemorySessionRepository(), grace)
     from .repositories.firestore import FirestoreSessionRepository, make_client
 
-    return SessionRegistry(FirestoreSessionRepository(make_client(project_id)), grace)
+    return SessionRegistry(FirestoreSessionRepository(make_client(project_id, prefix)), grace)
 
 
 def get_session_registry(settings: Annotated[Settings, Depends(get_settings)]) -> SessionRegistry:
-    return _session_registry_for(settings.storage_backend, settings.firebase_project_id, settings.session_end_grace_seconds)
+    return _session_registry_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix, settings.session_end_grace_seconds)
 
 
 def get_live_runner(settings: Annotated[Settings, Depends(get_settings)]) -> LiveRunner | None:
     key = settings.live_runner_key.get_secret_value().strip()
     return HttpLiveRunner(settings.live_runner_url, key) if settings.live_runner_url.strip() and key else None
+
+
+# ---------------------------------------------------------------- Registered People
+@lru_cache
+def _document_store_for(backend: str, project_id: str, prefix: str) -> DocumentStore:
+    if backend == "memory":
+        return MemoryDocumentStore()
+    from .repositories.firestore import FirestoreDocumentStore, make_client
+
+    return FirestoreDocumentStore(make_client(project_id, prefix))
+
+
+def get_document_store(settings: Annotated[Settings, Depends(get_settings)]) -> DocumentStore:
+    return _document_store_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix)
+
+
+def get_people_service(
+    store: Annotated[DocumentStore, Depends(get_document_store)],
+    zones: Annotated[ZoneRepository, Depends(get_zone_repository)],
+    incidents: Annotated[IncidentRepository, Depends(get_repository)],
+) -> PeopleService:
+    return PeopleService(store, zones, incidents)

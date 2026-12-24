@@ -194,11 +194,12 @@ def test_every_monitoring_data_endpoint_needs_this_browser(client) -> None:
             if (method, path) in open_for_signed_in:
                 continue
             url = (path.replace("{incident_id}", "inc_" + "0" * 24).replace("{camera_id}", "cam-1").replace("{zone_id}", "z-1")
-                   .replace("{file_name}", str(uuid.uuid4()) + ".jpg"))
+                   .replace("{file_name}", str(uuid.uuid4()) + ".jpg")
+                   .replace("{person_id}", "per_" + "0" * 24).replace("{permission_id}", "prm_" + "0" * 24))
             r = client.request(method, url, headers=LOGIN, json={})
             assert r.status_code == 401 and r.json()["error"]["code"] == "browser_proof_required", (method, path, r.status_code)
             checked += 1
-    assert checked >= 15
+    assert checked >= 26
 
 
 # ---------------------------------------------------------------- sign-out, forget and recovery

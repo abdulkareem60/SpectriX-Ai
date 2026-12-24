@@ -8,6 +8,9 @@ Layout:
   browsers/{browser_id}                     a registered browser key and the owner whose data it may see
   browser_recovery/{sha256 of code}         an owner's current recovery code (hash only)
   monitoring_sessions/{session_id}          a GPU session: its owner and the hash of its ingest token
+  browser_owners/{owner_id}/...             that owner's zones and Registered People records (people, cards,
+                                            permissions, people_pilot, checkins, incident_identity, people_audit)
+With FIRESTORE_COLLECTION_PREFIX every top-level name above starts with that prefix.
 
 Incidents, snapshots and zones carry `owner_id` (the browser owner). Every read here filters on it, so another
 owner's record is never returned. Records without an owner (the laptop worker, older data) are returned to no one.
@@ -15,6 +18,7 @@ owner's record is never returned. Records without an owner (the laptop worker, o
 
 
 import os
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -44,12 +48,29 @@ INCIDENTS = "incidents"
 EVENTS = "events"
 
 
-def make_client(project_id: str) -> firestore.Client:
+class PrefixedClient(firestore.Client):
+    """Every top-level collection name starts with a prefix, so a staging server shares nothing with another server on
+    the same Firebase project."""
+
+    prefix = ""
+
+    def collection(self, *path: str):
+        # The library also calls this for subcollections, with the full path (which already has the prefix).
+        return super().collection(self.prefix + path[0]) if self.prefix and len(path) == 1 else super().collection(*path)
+
+
+def make_client(project_id: str, prefix: str = "") -> firestore.Client:
+    client = _client(project_id)
+    client.prefix = prefix
+    return client
+
+
+def _client(project_id: str) -> PrefixedClient:
     if os.environ.get("FIRESTORE_EMULATOR_HOST"):
         # The emulator accepts any credentials; avoid needing a service account locally.
-        return firestore.Client(project=project_id, credentials=AnonymousCredentials())
+        return PrefixedClient(project=project_id, credentials=AnonymousCredentials())
     # Production: Application Default Credentials (GOOGLE_APPLICATION_CREDENTIALS or the host's identity).
-    return firestore.Client(project=project_id)
+    return PrefixedClient(project=project_id)
 
 
 def _to_doc(incident: Incident) -> dict[str, Any]:
@@ -333,3 +354,53 @@ class FirestoreSessionRepository:
         snap = ref.get()
         if snap.exists and (snap.to_dict() or {}).get("ended_at") is None:
             ref.update({"ended_at": at})
+
+
+# ---------------------------------------------------------------- Registered People
+class FirestoreDocumentStore:
+    """browser_owners/{owner_id}/{kind}/{doc_id}. Queries use one field only, which Firestore indexes by itself."""
+
+    def __init__(self, client: firestore.Client) -> None:
+        self._db = client
+
+    def _col(self, owner_id: str, kind: str):
+        return self._db.collection(OWNERS).document(owner_id).collection(kind)
+
+    def get(self, owner_id: str, kind: str, doc_id: str) -> dict[str, Any] | None:
+        snap = self._col(owner_id, kind).document(doc_id).get()
+        return snap.to_dict() if snap.exists else None
+
+    def get_many(self, owner_id: str, kind: str, doc_ids: list[str]) -> dict[str, dict[str, Any]]:
+        col = self._col(owner_id, kind)
+        return {s.id: s.to_dict() for s in self._db.get_all([col.document(i) for i in doc_ids]) if s.exists} if doc_ids else {}
+
+    def find(self, owner_id: str, kind: str, field: str | None = None, value: Any = None) -> list[dict[str, Any]]:
+        q: Any = self._col(owner_id, kind)
+        if field is not None:
+            q = q.where(filter=FieldFilter(field, "==", value))
+        return [s.to_dict() for s in q.stream()]
+
+    def create(self, owner_id: str, kind: str, doc_id: str, doc: dict[str, Any]) -> bool:
+        try:
+            self._col(owner_id, kind).document(doc_id).create(doc)
+        except AlreadyExists:
+            return False
+        return True
+
+    def set(self, owner_id: str, kind: str, doc_id: str, doc: dict[str, Any]) -> None:
+        self._col(owner_id, kind).document(doc_id).set(doc)
+
+    def update(self, owner_id: str, kind: str, doc_id: str, apply: Callable[[dict[str, Any] | None], dict[str, Any]]) -> dict[str, Any]:
+        ref = self._col(owner_id, kind).document(doc_id)
+
+        @firestore.transactional
+        def run(txn: firestore.Transaction) -> dict[str, Any]:
+            snap = ref.get(transaction=txn)
+            doc = apply(snap.to_dict() if snap.exists else None)
+            txn.set(ref, doc)
+            return doc
+
+        return run(self._db.transaction())
+
+    def delete(self, owner_id: str, kind: str, doc_id: str) -> None:
+        self._col(owner_id, kind).document(doc_id).delete()
