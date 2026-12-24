@@ -193,13 +193,15 @@ To run a worker against the team's shared staging API instead of your own, copy 
 | `min_score` | 0.40 | Frames with lower detector confidence do not count |
 | `exit_frames` | 5 | Frames outside before the person counts as having left |
 | `track_gap_seconds` | 5 | Track forgotten after being unseen this long. Shorter gaps do not re-alert |
-| `reentry_cooldown_seconds` | 30 | Entries into the same zone sooner than this after an alert join that incident and do not alert again |
+| `reentry_cooldown_seconds` | 30 | The same tracked person re-entering the zone sooner than this after their alert joins their incident and does not alert again |
 
 A person standing in the zone produces **one** event, not one per frame.
 
-**Repeated entries:** an entry within `reentry_cooldown_seconds` of the one that opened an incident joins it, whatever its track ID. The API counts it (`event_count`) and sends no second notification. The window is never extended, so somebody who keeps going in and out alerts once per window.
+**Different people:** every person opens an incident of their own, also when two enter together or seconds apart.
 
-**Known limits:** a *different* person who enters within the window also joins: they are counted and have their own snapshot, but raise no alert of their own. The rule cannot tell that a *new* track ID is the same person, so a person who is lost and found again after the window raises a second alert. A new track ID is what caused a duplicate alert on the sample video before the detector/tracker change below. Tracking quality, not the rule, is where this is fixed.
+**Repeated entries:** the same track coming back within `reentry_cooldown_seconds` of the entry that opened its incident joins it. The API counts it (`event_count`) and sends no second notification. The window is never extended, so somebody who keeps going in and out alerts once per window. A new track number that appears inside the zone where one track vanished less than a second before also joins that incident, unless both are then seen together.
+
+**Known limit:** the rule cannot tell that any other *new* track ID is the same person, so somebody who is lost for longer raises a second alert. That is the safe mistake in a restricted area. Tracking quality, not the rule, is where this is improved.
 
 ## Evaluate accuracy (no API or Firestore needed)
 

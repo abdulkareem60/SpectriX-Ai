@@ -28,7 +28,7 @@ Rules carried over from Phase 0
 - **Device IDs.** A device sends as a dashboard camera with identity `<camera_id>.b-<device>`; the device part is kept in the browser's localStorage. One camera can be sent by one device at a time in a room. Passes last 10 minutes (an open connection keeps working).
 - **Zones and incidents** belong to the camera ID within the browser's own data. The worker reads the zones saved in the dashboard (polled every 60 s) and sends each genuine zone entry to `POST /v1/events` with its snapshot, so it appears in the incident history.
 - **GPU lifecycle.** One GPU (two browsers pressing Start get one session; the other sees "busy"). It stops by itself after 2 minutes without a camera, after 60 minutes, at 3 GPU hours a day, or after 45 s without LiveKit; a shorter LiveKit drop does not stop it.
-- **Re-entry cooldown.** Anyone entering the same zone within 30 s of an alert is added to that incident ("3 entries") without a second notification. After 30 s, a zone edit or a camera break of more than 5 s, the next entry is a new incident.
+- **Re-entry cooldown.** Every person gets their own incident and notification, also when two enter together or seconds apart. Only the same tracked person coming back within 30 s is added to their own incident ("3 entries") without a second notification. After 30 s, a zone edit or a camera break of more than 5 s, the next entry is a new incident. Someone the tracker loses for more than a second can alert twice: it cannot tell them from a new person.
 
 Cameras: `CAMERAS` in `app.py` must match `NEXT_PUBLIC_LIVE_CAMERAS` on the website (`id|Name|Area,...`).
 

@@ -145,7 +145,7 @@ class Camera:
         self.current = None
         self.new_zones = None
         self.record = None  # tests put a list here
-        self.open_incident: dict[str, str] = {}  # zone -> idempotency key of its newest incident
+        self.opened: set[str] = set()  # idempotency keys that already alerted
         self.device = ""  # LiveKit identity of the device sending pictures now
         self.zones_loaded = worker.api is None
         self.sync: ZoneSync | None = None
@@ -209,8 +209,8 @@ class Camera:
         ts, fid, at = self.current
         if self.worker.publisher:  # the incident history: the API stores it and pushes it to every dashboard
             self.worker.publisher.publish(event)
-        joined = event["idempotency_key"] == self.open_incident.get(event["zone_id"])  # one more entry, not a new alert
-        self.open_incident[event["zone_id"]] = event["idempotency_key"]
+        joined = event["idempotency_key"] in self.opened  # the same person again: one more entry, not a new alert
+        self.opened.add(event["idempotency_key"])
         if not joined:
             self.worker.alerts.append({"event": event, "frame_id": fid, "received": at, "sent": time.time()})
         log.warning("camera %s: entry in zone %s, track %s, %s", self.id, event["zone_id"], event["track_id"], "added to the open incident" if joined else "new incident")

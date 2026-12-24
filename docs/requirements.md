@@ -80,7 +80,8 @@ These apply to every feature.
   - confirms entry over `confirm_frames` frames;
   - ignores brief exits (`exit_frames`);
   - remembers a track through short gaps;
-  - groups entries within the re-entry cooldown (30 s) into the incident that is already open: counted there, with no second alert, even under a new track ID or for a different person.
+  - gives every person their own incident and alert, even when two enter together or seconds apart;
+  - counts the same person coming back within the re-entry cooldown (30 s) in their open incident, with no second alert.
 - Each confirmed entry sends one `restricted_zone_entry` event. The API turns it into one incident, and retries and repeat frames never create a second incident.
 
 **Status: Implemented** in the worker and API (on PR #3; the API is on `main`).
