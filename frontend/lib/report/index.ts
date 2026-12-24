@@ -35,6 +35,7 @@ export interface Report {
 }
 
 export const matchesReport = (i: Incident, c: Pick<ReportChoices, "camera" | "zone" | "status">) =>
+  i.event_type === "restricted_zone_entry" && // the report is about zone entries
   (!c.camera || i.camera_id === c.camera) && (!c.zone || i.zone_id === c.zone) && (!c.status || i.status === c.status);
 
 export const statusLabel = (s: IncidentStatus) => (s === "new" ? "New" : "Acknowledged");

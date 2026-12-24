@@ -49,6 +49,14 @@ class PushSubscribe(PushEndpoint):
     keys: PushKeys
 
 
+class PushReceipt(BaseModel):
+    """Sent by the service worker once it has shown a notification. The token came inside that encrypted notification."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    receipt: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{22}$")]
+
+
 class PushConfig(BaseModel):
     """`public_key` is what the browser subscribes with; null when notifications are not set up on this server."""
 
@@ -62,3 +70,4 @@ class StoredSubscription(BaseModel):
     uid: str
     saved_at: datetime
     owner_id: str | None = None  # the browser owner it belongs to; None (older subscriptions) gets nothing
+    browser_id: str | None = None  # the device; None for subscriptions saved before teams (renewed within a day of use)

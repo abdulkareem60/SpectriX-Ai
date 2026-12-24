@@ -7,7 +7,8 @@ Every later request carries a short proof in `X-Browser-Proof`: a compact JWS (E
 path, a time and a random ID. A proof is accepted for one request only, within PROOF_MAX_AGE_SECONDS.
 
 Data belongs to an OWNER (a random ID), not directly to a key: a browser key points at its owner. Normally that is
-one key per owner. The one-time recovery code moves an owner to a new key (a new browser), and the old key stops
+one key per owner. A response team is several keys on one owner: a device joins with a short-lived, single-use invite
+code made by a device already in the team, and any of them can remove it. The one-time recovery code moves an owner to a new key (a new browser), and the old key stops
 working, without rewriting any incident or snapshot.
 
 This is privacy BETWEEN BROWSERS on top of the shared login, not proof of who a person is.
@@ -23,7 +24,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -36,6 +37,9 @@ PROOF_TYPE = "spx-proof"
 PROOF_MAX_AGE_SECONDS = 60
 CACHE_SECONDS = 60.0  # how long a browser record is reused before it is read again (Firestore reads cost quota)
 BROWSER_ID_LEN = 43  # base64url SHA-256 thumbprint
+INVITE_LIFETIME = timedelta(minutes=10)
+MAX_TEAM = 12
+MAX_WRONG_INVITES = 20  # per INVITE_LIFETIME, over all callers
 
 
 def b64url(data: bytes) -> str:
@@ -67,6 +71,18 @@ def new_recovery_code() -> str:
     return "-".join(raw[i : i + 4] for i in range(0, 20, 4))
 
 
+def new_invite_code() -> str:
+    """About 40 random bits: XXXX-XXXX. Enough for ten minutes, one use, a signed-in caller and a limit on wrong tries."""
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    raw = "".join(secrets.choice(alphabet) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def invite_hash(code: str) -> str:
+    normal = "".join(ch for ch in code.upper() if ch.isalnum())
+    return hashlib.sha256(("spectrix-invite:" + normal).encode()).hexdigest()
+
+
 def recovery_hash(code: str) -> str:
     normal = "".join(ch for ch in code.upper() if ch.isalnum())
     return hashlib.sha256(("spectrix-recovery:" + normal).encode()).hexdigest()
@@ -80,6 +96,12 @@ class BrowserRecord:
     created_at: datetime
     revoked_at: datetime | None = None
     label: str = ""
+    role: str = "responder"  # or "backup" (schemas/browsers.py)
+
+    @property
+    def name(self) -> str:
+        """What the team sees. The login is shared, so this is the only thing that says who answered."""
+        return self.label or f"Device {self.browser_id[:4]}"
 
 
 @dataclass(frozen=True)
@@ -159,6 +181,7 @@ class BrowserRegistry:
         self._cache: dict[str, tuple[float, BrowserRecord | None]] = {}
         self._lock = threading.Lock()
         self._day, self._registered_today = "", 0
+        self._wrong_invites: list[datetime] = []
 
     def get(self, browser_id: str) -> BrowserRecord | None:
         now = time.monotonic()
@@ -229,6 +252,56 @@ class BrowserRegistry:
         for old in [*revoked, browser_id]:
             self._forget_cached(old)
         return record, new_code
+
+
+    # ------------------------------------------------------------ response team
+    def members(self, owner_id: str) -> list[BrowserRecord]:
+        """The owner's devices that still work, oldest first."""
+        return sorted((r for r in self._repo.members(owner_id) if r.revoked_at is None), key=lambda r: r.created_at)
+
+    def rename(self, browser_id: str, label: str, role: str) -> BrowserRecord:
+        self._repo.describe(browser_id, label, role)
+        self._forget_cached(browser_id)
+        return self.active(browser_id)
+
+    def invite(self, owner_id: str) -> tuple[str, datetime]:
+        """A code that lets one more device see this owner's monitoring data. Only its hash is stored."""
+        if len(self.members(owner_id)) >= MAX_TEAM:
+            raise ApiError(409, "team_full", f"A team can have at most {MAX_TEAM} devices. Remove one first.")
+        code, expires = new_invite_code(), self._clock() + INVITE_LIFETIME
+        self._repo.save_invite(invite_hash(code), owner_id, expires)
+        return code, expires
+
+    def join(self, key: dict[str, str], code: str, label: str, role: str) -> BrowserRecord:
+        """A NEW key joins the owner of `code`. The code works once. A key that already has data is refused, so joining
+        never hides or moves what a browser had: the website makes a new key and the old data keeps its recovery code."""
+        now = self._clock()
+        with self._lock:
+            self._wrong_invites = [t for t in self._wrong_invites if t > now - INVITE_LIFETIME]
+            if len(self._wrong_invites) >= MAX_WRONG_INVITES:
+                raise ApiError(429, "too_many_invite_tries", "Too many wrong codes. Wait ten minutes and try again.")
+        browser_id = thumbprint(key)
+        if self._repo.get(browser_id) is not None:
+            raise ApiError(409, "browser_has_data", "This browser is already set up. Join with a new key.")
+        owner_id = self._repo.take_invite(invite_hash(code), now)
+        if owner_id is None:
+            with self._lock:
+                self._wrong_invites.append(now)
+            raise ApiError(400, "invalid_invite_code", "That code is not valid. It works once, for ten minutes.")
+        if len(self.members(owner_id)) >= MAX_TEAM:
+            raise ApiError(409, "team_full", f"A team can have at most {MAX_TEAM} devices.")
+        self._count_registration()
+        record = BrowserRecord(browser_id, owner_id, key, now, None, label[:80], role)
+        self._repo.add(record)
+        self._forget_cached(browser_id)
+        return record
+
+    def remove(self, owner_id: str, browser_id: str) -> None:
+        """Stop another device of the same owner (a lost phone, someone who left)."""
+        record = self._repo.get(browser_id)
+        if record is None or record.owner_id != owner_id:
+            raise ApiError(404, "device_not_found", "That device is not in this team.")
+        self.forget(browser_id)
 
 
 def constant_time_equal(a: str, b: str) -> bool:

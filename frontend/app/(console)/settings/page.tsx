@@ -8,6 +8,7 @@ import PageHeader from "@/components/PageHeader";
 import { quietButton, solidButton } from "@/components/StatePanel";
 import BrowserPrivacySettings from "@/components/BrowserPrivacySettings";
 import NotificationSettings from "@/components/NotificationSettings";
+import TeamSettings from "@/components/response/TeamSettings";
 import Switch from "@/components/Switch";
 import { MONITORED_CAMERA, RECORDED_CAMERAS, SITE_NAME } from "@/lib/cameras";
 import { setShortcutsEnabled, useShortcutsEnabled } from "@/lib/shortcuts";
@@ -59,6 +60,8 @@ export default function SettingsPage() {
             </>
           )}
         </section>
+
+        <TeamSettings />
 
         <BrowserPrivacySettings />
 

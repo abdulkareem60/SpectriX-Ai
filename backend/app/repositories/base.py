@@ -64,6 +64,22 @@ class BrowserRepository(Protocol):
         recovery code. Returns the revoked browser IDs. Raises KeyError if old_hash is no longer valid."""
         ...
 
+    def add(self, record: BrowserRecord) -> None:
+        """One more browser of an existing owner (it joined with an invite)."""
+        ...
+
+    def members(self, owner_id: str) -> list[BrowserRecord]:
+        """Every browser of the owner, stopped ones included."""
+        ...
+
+    def describe(self, browser_id: str, label: str, role: str) -> None: ...
+
+    def save_invite(self, code_hash: str, owner_id: str, expires_at: datetime) -> None: ...
+
+    def take_invite(self, code_hash: str, now: datetime) -> str | None:
+        """Atomically use up an invite: its owner, or None if it is unknown, already used or expired."""
+        ...
+
 
 @dataclass(frozen=True)
 class MonitoringSession:
@@ -76,6 +92,8 @@ class MonitoringSession:
     created_at: datetime
     expires_at: datetime
     ended_at: datetime | None = None
+    # Cameras that have sent at least one frame, so a restarted API still knows what should be arriving.
+    cameras: tuple[str, ...] = ()
 
 
 class SessionRepository(Protocol):
@@ -85,6 +103,12 @@ class SessionRepository(Protocol):
 
     def end(self, session_id: str, at: datetime) -> None:
         """Mark it ended (keeps the first end time)."""
+        ...
+
+    def add_camera(self, session_id: str, camera_id: str) -> None: ...
+
+    def running(self, now: datetime) -> list[MonitoringSession]:
+        """Sessions that have neither ended nor expired, of every owner. For the API itself, never for a caller."""
         ...
 
 
@@ -108,6 +132,10 @@ class IncidentRepository(Protocol):
 
     def update(self, incident_id: str, owner_id: str, mutate: Mutate) -> Incident | None:
         """Atomically apply mutate to `owner_id`'s incident. Returns None if it does not exist or is someone else's."""
+        ...
+
+    def awaiting_answer(self) -> list[Incident]:
+        """Incidents of every owner that still have an escalation deadline. For the API's own timer, never for a caller."""
         ...
 
     def ping(self) -> None:

@@ -17,6 +17,7 @@ import { Camera, CameraOff, Loader, Play, Square } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import Select from "@/components/Select";
 import { quietButton, solidButton } from "@/components/StatePanel";
+import { cameraTurnedOff } from "@/lib/api";
 import { setLiveMonitored, setPeopleNow, usePeopleNow } from "@/lib/liveStatus";
 import { countPeople, type PeopleNow } from "@/lib/peopleCount";
 import { useNow } from "@/lib/time";
@@ -402,6 +403,8 @@ function ShareCamera() {
 
   const stop = async () => {
     if (!sharing) return;
+    // Turned off on purpose: tell the server, or it would alert the team that this camera went silent.
+    await getToken().then((t) => cameraTurnedOff(t, camera)).catch(() => undefined);
     sharing.track.stop();
     await sharing.room.disconnect();
     setSharing(null);

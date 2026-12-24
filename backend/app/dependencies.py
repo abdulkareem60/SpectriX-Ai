@@ -1,5 +1,6 @@
 """Wiring: which repositories and services the routes use. Tests override the repositories, stores and the live hub."""
 
+from datetime import timedelta
 from functools import lru_cache
 from typing import Annotated
 
@@ -29,6 +30,7 @@ from .services.live import LiveHub
 from .services.people import PeopleService
 from .services.previews import PreviewStore
 from .services.push import PushService, WebPushSender
+from .services.response import ResponseService, ResponseState
 from .services.runner import HttpLiveRunner, LiveRunner
 from .services.sessions import SessionRegistry
 from .services.zones import ZoneService
@@ -51,7 +53,8 @@ def get_incident_service(
     repo: Annotated[IncidentRepository, Depends(get_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> IncidentService:
-    return IncidentService(repo, max_future_skew_seconds=settings.max_future_skew_seconds)
+    return IncidentService(repo, max_future_skew_seconds=settings.max_future_skew_seconds,
+                           escalate_after=timedelta(seconds=settings.escalation_seconds) if settings.escalation_seconds else None)
 
 
 @lru_cache
@@ -194,3 +197,33 @@ def get_people_service(
     incidents: Annotated[IncidentRepository, Depends(get_repository)],
 ) -> PeopleService:
     return PeopleService(store, zones, incidents)
+
+
+# ---------------------------------------------------------------- the response loop
+_response_state = ResponseState()
+
+
+def get_response_state() -> ResponseState:
+    """One per API process: the routes and the timer in main.py share it. Tests override this."""
+    return _response_state
+
+
+def get_response_service(
+    incidents: Annotated[IncidentRepository, Depends(get_repository)],
+    push: Annotated[PushService, Depends(get_push_service)],
+    hub: Annotated[LiveHub, Depends(get_live_hub)],
+    browsers: Annotated[BrowserRegistry, Depends(get_browser_registry)],
+    previews: Annotated[PreviewStore, Depends(get_preview_store)],
+    evidence: Annotated[EvidenceService, Depends(get_evidence_service)],
+    sessions: Annotated[SessionRegistry, Depends(get_session_registry)],
+    state: Annotated[ResponseState, Depends(get_response_state)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ResponseService:
+    return ResponseService(incidents, push, hub, browsers, previews, evidence, sessions, state, settings.escalation_seconds, settings.monitoring_stale_seconds)
+
+
+def response_service_for(settings: Settings) -> ResponseService:
+    """The same service outside a request, for the timer."""
+    return get_response_service(
+        get_repository(settings), get_push_service(get_push_repository(settings), get_push_sender(settings)), get_live_hub(), get_browser_registry(settings),
+        get_preview_store(), get_evidence_service(get_evidence_repository(settings)), get_session_registry(settings), get_response_state(), settings)

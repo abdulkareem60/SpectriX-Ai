@@ -23,6 +23,7 @@ from app.dependencies import (
     get_push_repository,
     get_replay_guard,
     get_repository,
+    get_response_state,
     get_session_registry,
     get_zone_repository,
 )
@@ -39,6 +40,7 @@ from app.repositories.memory import (
 from app.security import get_token_verifier
 from app.services.live import LiveHub
 from app.services.previews import PreviewStore
+from app.services.response import ResponseState
 from app.services.sessions import SessionRegistry
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
@@ -107,6 +109,12 @@ def sessions() -> SessionRegistry:
     return SessionRegistry(MemorySessionRepository(), grace_seconds=60)
 
 
+@pytest.fixture
+def response_state() -> ResponseState:
+    """Work the timer hands to other threads runs at once in tests."""
+    return ResponseState(submit=lambda fn, *args: fn(*args))
+
+
 class FakeRunner:
     """Stands in for the Modal GPU runner (live/app.py): one session at a time, LiveKit passes as plain strings."""
 
@@ -146,7 +154,8 @@ def runner() -> FakeRunner:
 @pytest.fixture
 def app(settings: Settings, repo: MemoryIncidentRepository, zone_repo: MemoryZoneRepository,
         preview_store: PreviewStore, hub: LiveHub, evidence_repo: MemoryEvidenceRepository, push_repo: MemoryPushRepository,
-        browsers: BrowserRegistry, sessions: SessionRegistry, runner: FakeRunner):
+        browsers: BrowserRegistry, sessions: SessionRegistry, runner: FakeRunner,
+        response_state: ResponseState):
     app = create_app()
     guard = ReplayGuard()
     documents = MemoryDocumentStore()
@@ -154,6 +163,7 @@ def app(settings: Settings, repo: MemoryIncidentRepository, zone_repo: MemoryZon
     app.dependency_overrides[get_browser_registry] = lambda: browsers
     app.dependency_overrides[get_replay_guard] = lambda: guard
     app.dependency_overrides[get_session_registry] = lambda: sessions
+    app.dependency_overrides[get_response_state] = lambda: response_state
     app.dependency_overrides[get_live_runner] = lambda: runner
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_repository] = lambda: repo

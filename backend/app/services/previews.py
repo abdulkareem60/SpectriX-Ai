@@ -57,6 +57,12 @@ class PreviewStore:
             self._latest[(owner_id, camera_id)] = preview
         return preview
 
+    def newest(self, owner_id: str, camera_id: str | None = None) -> tuple[str, Preview] | None:
+        """The owner's most recently received frame and its camera (only `camera_id`'s when given), however old."""
+        with self._lock:
+            found = [(cam, p) for (own, cam), p in self._latest.items() if own == owner_id and camera_id in (None, cam)]
+        return max(found, key=lambda item: item[1].received_at, default=None)
+
     def get(self, camera_id: str, owner_id: str) -> Preview:
         with self._lock:
             preview = self._latest.get((owner_id, camera_id))

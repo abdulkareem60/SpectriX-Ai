@@ -105,7 +105,7 @@ def test_one_notification_per_incident_on_every_device(client, sender) -> None:
     message = sender.sent[0][1]
     assert message["kind"] == "incident" and message["id"] == incident
     assert (message["camera_id"], message["zone_id"]) == (event["camera_id"], event["zone_id"])
-    assert set(message) == {"kind", "id", "event_type", "camera_id", "zone_id", "occurred_at"}
+    assert set(message) == {"kind", "id", "event_type", "camera_id", "zone_id", "occurred_at", "receipt"}
 
     client.post("/v1/events", json=event, headers=WORKER)  # a retry
     client.post("/v1/events", json=make_event(idempotency_key=event["idempotency_key"]), headers=WORKER)  # merged

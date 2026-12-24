@@ -1,5 +1,6 @@
-import type { ApiErrorBody, Incident, IncidentList, IncidentStatus } from "@/types/incident";
+import type { ApiErrorBody, EventType, Incident, IncidentList, IncidentLocation, IncidentStatus, ReviewOutcome } from "@/types/incident";
 import type { Card, IncidentIdentity, Permission, Person, Pilot, Verdict } from "@/types/people";
+import type { Team, TeamRole, WatchedCamera } from "@/types/team";
 import type { Zone } from "@/types/zone";
 import { browserProof, PROOF_HEADER, recoverFromProofError } from "./browserKey";
 import { API_BASE_URL } from "./config";
@@ -133,6 +134,7 @@ export async function checkHealth(signal?: AbortSignal): Promise<HealthResult> {
 export interface IncidentQuery {
   status?: IncidentStatus;
   camera_id?: string;
+  event_type?: EventType;
   occurred_from?: string; // RFC 3339 with offset, inclusive
   occurred_to?: string; // RFC 3339 with offset, inclusive
   limit?: number; // 1–100, API default 25
@@ -144,6 +146,7 @@ export async function listIncidents(token: string, query: IncidentQuery = {}, si
   const params = new URLSearchParams();
   if (query.status) params.set("status", query.status);
   if (query.camera_id) params.set("camera_id", query.camera_id);
+  if (query.event_type) params.set("event_type", query.event_type);
   if (query.occurred_from) params.set("occurred_from", query.occurred_from);
   if (query.occurred_to) params.set("occurred_to", query.occurred_to);
   if (query.limit) params.set("limit", String(query.limit));
@@ -176,6 +179,34 @@ export async function acknowledgeIncident(token: string, incidentId: string, not
     throw new ApiError("bad_response", "The API did not confirm the acknowledgement.");
   }
   return body as Incident;
+}
+
+/** What was found. The first outcome is kept, so use the returned incident. */
+export const resolveIncident = (token: string, id: string, outcome: Exclude<ReviewOutcome, "unreviewed">, note: string) =>
+  request(`/v1/incidents/${encodeURIComponent(id)}/resolve`, { token, method: "POST", json: { outcome, note: note.trim() || null } }) as Promise<Incident>;
+
+/** Calls the team for help. `client_id` belongs to one press: sending it again never makes a second SOS. */
+export async function raiseSos(token: string, sos: { client_id: string; location?: IncidentLocation }): Promise<Incident> {
+  const body = (await request("/v1/sos", { token, method: "POST", json: sos })) as Partial<Incident> | null;
+  if (!body?.id || body.event_type !== "sos") throw new ApiError("bad_response", "The API did not confirm the SOS.");
+  return body as Incident;
+}
+export const sendSosLocation = (token: string, id: string, location: IncidentLocation) =>
+  request(`/v1/sos/${encodeURIComponent(id)}/location`, { token, method: "POST", json: { location } }) as Promise<Incident>;
+
+/** Tests the chain from this camera to a person. The answer is the drill: follow its `checks`. */
+export const startDrill = (token: string, cameraId: string) => request("/v1/drills", { token, method: "POST", json: { camera_id: cameraId } }) as Promise<Incident>;
+
+/** Cameras whose analysed frames reach the API now, or stopped reaching it. */
+export async function fetchMonitoring(token: string): Promise<WatchedCamera[]> {
+  const body = (await request("/v1/monitoring/status", { token })) as { cameras?: WatchedCamera[] } | null;
+  if (!Array.isArray(body?.cameras)) throw new ApiError("bad_response", "The monitoring status from the API is not in the expected shape.");
+  return body.cameras;
+}
+export async function fetchTeam(token: string): Promise<Team> {
+  const body = (await request("/v1/team", { token })) as Team | null;
+  if (!Array.isArray(body?.devices)) throw new ApiError("bad_response", "The team from the API is not in the expected shape.");
+  return body;
 }
 
 /** GET /v1/cameras/{id}/zones (operator ID token required): every current zone on the camera, enabled or not. */
@@ -259,6 +290,12 @@ async function command(path: string, init: RequestInit_): Promise<void> {
 export const savePush = (token: string, sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => command("/v1/push/subscription", { token, method: "PUT", json: sub });
 export const removePush = (token: string, endpoint: string) => command("/v1/push/subscription/remove", { token, method: "POST", json: { endpoint } });
 export const sendTestPush = (token: string, endpoint: string) => command("/v1/push/test", { token, method: "POST", json: { endpoint } });
+
+export const describeDevice = (token: string, label: string, role: TeamRole) => command("/v1/browsers/me", { token, method: "PUT", json: { label, role } });
+export const inviteDevice = (token: string) => request("/v1/team/invite", { token, method: "POST" }) as Promise<{ code: string; expires_at: string }>;
+export const removeDevice = (token: string, browserId: string) => command(`/v1/team/${encodeURIComponent(browserId)}/remove`, { token, method: "POST" });
+/** This camera is being turned off on purpose: its silence is not an alert. */
+export const cameraTurnedOff = (token: string, cameraId: string) => command(`/v1/live/cameras/${encodeURIComponent(cameraId)}/stopped`, { token, method: "POST" });
 
 /** POST to the API's live-monitoring controls (/v1/live/...). Errors are ApiError; `detail` holds the API's message. */
 export const livePost = (token: string, path: string, json: unknown = {}) => request(`/v1/live/${path}`, { token, method: "POST", json });

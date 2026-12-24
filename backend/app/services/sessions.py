@@ -78,5 +78,11 @@ class SessionRegistry:
         with self._lock:
             self._cache.pop(session_id, None)
 
+    def add_camera(self, session_id: str, camera_id: str) -> None:
+        self._repo.add_camera(session_id, camera_id)
+
+    def running(self) -> list[MonitoringSession]:
+        return self._repo.running(self._clock())
+
     def get(self, session_id: str) -> MonitoringSession | None:
         return self._repo.get(session_id)

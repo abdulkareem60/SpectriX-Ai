@@ -35,7 +35,8 @@ export interface DetectionFrame {
 }
 
 export interface IncidentPush {
-  outcome: "created" | "merged";
+  /** "created" and "merged" come from the worker; the others are steps of the response (services/response.py). */
+  outcome: "created" | "merged" | "notified" | "acknowledged" | "resolved" | "escalated" | "located" | "monitoring_restored" | "delivered" | "drill";
   event_id: string;
   incident: Incident;
   server_time: string;
@@ -57,6 +58,7 @@ export class LiveStream {
   private incidentHandlers = new Set<Handler<IncidentPush>>();
   private detectionHandlers = new Set<Handler<DetectionFrame>>();
   private identityHandlers = new Set<Handler<{ incident_id: string }>>();
+  private monitoringHandlers = new Set<Handler<{ camera_id: string | null; state: string }>>();
   private statusHandlers = new Set<(s: StreamStatus) => void>();
   private controller: AbortController | null = null;
   private stopped = false;
@@ -76,6 +78,12 @@ export class LiveStream {
   onIdentity(h: Handler<{ incident_id: string }>): () => void {
     this.identityHandlers.add(h);
     return () => this.identityHandlers.delete(h);
+  }
+
+  /** A camera started or stopped being watched. */
+  onMonitoring(h: Handler<{ camera_id: string | null; state: string }>): () => void {
+    this.monitoringHandlers.add(h);
+    return () => this.monitoringHandlers.delete(h);
   }
 
   onDetections(h: Handler<DetectionFrame>): () => void {
@@ -166,6 +174,7 @@ export class LiveStream {
     }
     if (event === "incident") this.incidentHandlers.forEach((h) => h(parsed as IncidentPush, receivedAt));
     else if (event === "identity") this.identityHandlers.forEach((h) => h(parsed as { incident_id: string }, receivedAt));
+    else if (event === "monitoring") this.monitoringHandlers.forEach((h) => h(parsed as { camera_id: string | null; state: string }, receivedAt));
     else if (event === "detections") this.detectionHandlers.forEach((h) => h(parsed as DetectionFrame, receivedAt));
   }
 }

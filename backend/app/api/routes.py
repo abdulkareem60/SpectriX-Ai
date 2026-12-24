@@ -4,6 +4,7 @@ import asyncio
 import time
 from datetime import datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -41,6 +42,7 @@ from ..dependencies import (
     get_push_service,
     get_replay_guard,
     get_repository,
+    get_response_service,
     get_session_registry,
     get_zone_service,
 )
@@ -48,20 +50,31 @@ from ..errors import ApiError, error_body
 from ..repositories.base import IncidentRepository
 from ..schemas.browsers import (
     BrowserInfo,
+    BrowserJoin,
     BrowserRecover,
     BrowserRegister,
     BrowserRegistered,
+    BrowserUpdate,
+    Invite,
     LiveJoin,
+    Team,
+    TeamDevice,
 )
-from ..schemas.events import EventType, IngestResult, VisionEventV1
+from ..schemas.events import IngestResult, VisionEventV1
 from ..schemas.incidents import (
     AcknowledgeRequest,
+    DrillRequest,
+    DrillResult,
     Incident,
     IncidentFilters,
     IncidentList,
     IncidentStatus,
+    IncidentType,
+    ResolveRequest,
+    SosLocation,
+    SosRequest,
 )
-from ..schemas.live import DetectionFrame, LiveVideo
+from ..schemas.live import DetectionFrame, LiveVideo, MonitoringStatus
 from ..schemas.people import (
     Card,
     CheckinReport,
@@ -78,7 +91,7 @@ from ..schemas.people import (
     ReviewRequest,
     WorkerCheckinPoint,
 )
-from ..schemas.push import PushConfig, PushEndpoint, PushSubscribe
+from ..schemas.push import PushConfig, PushEndpoint, PushReceipt, PushSubscribe
 from ..schemas.zones import WorkerZoneList, ZoneList, ZoneV1
 from ..security import (
     IngestSource,
@@ -88,12 +101,14 @@ from ..security import (
     require_operator,
     require_zone_editor,
 )
+from ..services.drill import PICTURE_PROBLEMS
 from ..services.evidence import EvidenceService, parse_file_name
 from ..services.incidents import IncidentService
 from ..services.live import LiveHub, sse
 from ..services.people import PeopleService
 from ..services.previews import PreviewStore
 from ..services.push import PushService
+from ..services.response import ResponseService
 from ..services.runner import LiveRunner
 from ..services.sessions import SessionRegistry, room_for
 from ..services.zones import ZoneService
@@ -106,6 +121,8 @@ Browser = Annotated[BrowserPrincipal, Depends(require_browser)]
 Ingest = Annotated[IngestSource, Depends(require_ingest)]
 Hub = Annotated[LiveHub, Depends(get_live_hub)]
 Push = Annotated[PushService, Depends(get_push_service)]
+Response_ = Annotated[ResponseService, Depends(get_response_service)]
+Registry = Annotated[BrowserRegistry, Depends(get_browser_registry)]
 
 health_router = APIRouter(tags=["health"])
 v1 = APIRouter(prefix="/v1")
@@ -122,12 +139,12 @@ def health(repo: Annotated[IncidentRepository, Depends(get_repository)]) -> JSON
 
 @v1.post("/events", tags=["worker"], response_model=IngestResult, status_code=201,
          responses={200: {"description": "Duplicate or merged event", "model": IngestResult}})
-def ingest_event(event: VisionEventV1, response: Response, source: Ingest, service: Service, hub: Hub, push: Push, background: BackgroundTasks) -> IngestResult:
+def ingest_event(event: VisionEventV1, response: Response, source: Ingest, service: Service, hub: Hub, loop: Response_, background: BackgroundTasks) -> IngestResult:
     result, incident = service.ingest_with_incident(event, source.owner_id, source.session_id)
     if result.outcome != "created":
         response.status_code = 200
     else:
-        background.add_task(push.notify_incident, incident)  # after the answer; once per incident, not per event
+        background.add_task(loop.opened, incident)  # after the answer; once per incident, not per event
     if result.outcome != "duplicate":
         # Push to open dashboards right away; they no longer wait for their next incident refresh.
         hub.publish("incident", {"outcome": result.outcome, "event_id": str(event.event_id),
@@ -141,7 +158,7 @@ def list_incidents(
     service: Service,
     status: IncidentStatus | None = None,
     camera_id: Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")] = None,
-    event_type: EventType | None = None,
+    event_type: IncidentType | None = None,
     occurred_from: AwareDatetime | None = Query(default=None, description="RFC 3339 with offset"),
     occurred_to: AwareDatetime | None = Query(default=None, description="RFC 3339 with offset"),
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
@@ -162,9 +179,61 @@ def acknowledge_incident(
     principal: Operator,
     browser: Browser,
     service: Service,
+    registry: Registry,
+    loop: Response_,
+    background: BackgroundTasks,
     body: Annotated[AcknowledgeRequest | None, Body()] = None,
 ) -> Incident:
-    return service.acknowledge(incident_id, browser.owner_id, principal.uid, body.note if body else None)
+    """This device is responding. The first answer is kept, the escalation ends and the other devices are told."""
+    label = registry.active(browser.browser_id).name
+    before = service.get(incident_id, browser.owner_id).status
+    incident = service.acknowledge(incident_id, browser.owner_id, principal.uid, body.note if body else None, browser.browser_id, label)
+    if before == "new" and incident.acknowledged_by_browser == browser.browser_id:
+        loop.answered(incident)
+        background.add_task(loop.tell_answered, incident, browser.browser_id)
+    return incident
+
+
+@v1.post("/incidents/{incident_id}/resolve", tags=["incidents"], response_model=Incident)
+def resolve_incident(incident_id: str, body: ResolveRequest, principal: Operator, browser: Browser, loop: Response_, background: BackgroundTasks) -> Incident:
+    """What was found. Closes the incident; the first outcome is kept. The device that pressed SOS cancels it this way."""
+    incident, closed = loop.resolve(incident_id, browser, principal.uid, body.outcome, body.note)
+    if closed:
+        background.add_task(loop.tell_answered, incident, browser.browser_id)
+    return incident
+
+
+@v1.post("/sos", tags=["incidents"], response_model=Incident, status_code=201)
+def raise_sos(body: SosRequest, response: Response, browser: Browser, loop: Response_, background: BackgroundTasks) -> Incident:
+    """Call the team for help: alerts every other device at once and escalates like any alert. It contacts nobody
+    outside the team, and never the police or an ambulance."""
+    incident, created = loop.sos(browser, body)
+    if created:
+        background.add_task(loop.opened, incident)
+    else:
+        response.status_code = 200
+    return incident
+
+
+@v1.post("/sos/{incident_id}/location", tags=["incidents"], response_model=Incident)
+def update_sos_location(incident_id: str, body: SosLocation, browser: Browser, loop: Response_) -> Incident:
+    return loop.sos_location(incident_id, browser, body.location)
+
+
+@v1.post("/drills", tags=["incidents"], response_model=Incident, status_code=201)
+def start_drill(body: DrillRequest, response: Response, browser: Browser, loop: Response_) -> Incident:
+    """Test the whole chain now: camera, picture, detector and zone rule, alert, phone, person. Follow the incident's
+    `checks`. While one is running for this camera, that one is returned (200)."""
+    incident, created = loop.start_drill(browser, body.camera_id)
+    if not created:
+        response.status_code = 200
+    return incident
+
+
+@v1.get("/monitoring/status", tags=["live"], response_model=MonitoringStatus)
+def monitoring_status(browser: Browser, loop: Response_) -> dict:
+    """Which cameras are being analysed right now, measured by frames that reached the API (not by what was started)."""
+    return {"cameras": loop.cameras(browser.owner_id)}
 
 
 # ---------------------------------------------------------------- zones
@@ -213,11 +282,14 @@ async def put_preview(
     request: Request,
     source: Ingest,
     store: Previews,
+    loop: Response_,
     content_type: Annotated[str, Header()] = "",
     x_captured_at: Annotated[str | None, Header()] = None,
+    x_picture: Annotated[str | None, Header()] = None,
 ) -> Response:
     """Latest preview frame from the worker (worker key only): a raw `image/jpeg` body. Only the newest frame is kept,
-    in memory. `X-Captured-At` (RFC 3339) is when the worker read the frame."""
+    in memory. `X-Captured-At` (RFC 3339) is when the worker read the frame. `X-Picture`: frozen, dark or covered when
+    the worker finds that it shows nothing useful. The answer's `X-Drill` asks the worker to run a proof drill."""
     if content_type.split(";")[0].strip().lower() != "image/jpeg":
         raise ApiError(415, "unsupported_media_type", "Send the preview as a raw body with Content-Type: image/jpeg.")
     declared = request.headers.get("content-length")
@@ -232,6 +304,14 @@ async def put_preview(
         if captured_at.tzinfo is None:
             raise ApiError(422, "invalid_captured_at", "X-Captured-At must include a timezone offset.")
     store.put(camera_id, await request.body(), captured_at, source.owner_id)
+    loop.frame_seen(source.owner_id, source.session_id, camera_id, x_picture if x_picture in PICTURE_PROBLEMS else None)
+    waiting = loop.drill_for(source.owner_id, camera_id)
+    return Response(status_code=204, headers={"X-Drill": waiting} if waiting else None)
+
+
+@v1.post("/worker/drills/{drill_id}", tags=["worker"], status_code=204)
+def drill_result(drill_id: UUID, body: DrillResult, source: Ingest, loop: Response_) -> Response:
+    loop.drill_result(source.owner_id, str(drill_id), body)
     return Response(status_code=204)
 
 
@@ -287,7 +367,7 @@ async def live_stream(
     """Server-Sent Events for signed-in operators: `incident` (created or merged, sent as soon as it is stored) and,
     for the cameras listed in `cameras`, `detections` (every analysed frame). Comments are sent every 15 s to keep
     the connection open. Clients re-read GET /v1/incidents after reconnecting, since nothing is replayed."""
-    sub = hub.subscribe(frozenset(cameras.split(",")) if cameras else frozenset(), browser.owner_id)
+    sub = hub.subscribe(frozenset(cameras.split(",")) if cameras else frozenset(), browser.owner_id, browser.browser_id)
 
     async def events():
         ends = time.monotonic() + STREAM_MAX_SECONDS
@@ -301,6 +381,8 @@ async def live_stream(
                         break
                     yield ": keep-alive\n\n"
                     continue
+                if sub.closed:  # this device was removed from the team
+                    break
                 yield sse(kind, data)
         finally:
             hub.unsubscribe(sub)
@@ -369,13 +451,21 @@ def get_push_config(_: Operator, push: Push) -> PushConfig:
 def put_push_subscription(sub: PushSubscribe, principal: Operator, browser: Browser, push: Push) -> Response:
     """Send this browser's new incidents to this device. Repeating it renews the subscription (it ends 30 days after
     the last renewal)."""
-    push.subscribe(sub, principal.uid, browser.owner_id)
+    push.subscribe(sub, principal.uid, browser.owner_id, browser.browser_id)
     return Response(status_code=204)
 
 
 @v1.post("/push/subscription/remove", tags=["notifications"], status_code=204)
 def remove_push_subscription(sub: PushEndpoint, _: Operator, push: Push) -> Response:
     push.unsubscribe(sub.endpoint)
+    return Response(status_code=204)
+
+
+@v1.post("/push/receipt", tags=["notifications"], status_code=204)
+def push_receipt(body: PushReceipt, loop: Response_) -> Response:
+    """A device showed a notification. No sign-in: a service worker has none. The one-time token, which only that
+    device could read, is the permission, and the answer never says whether it was known."""
+    loop.delivered(body.receipt)
     return Response(status_code=204)
 
 
@@ -388,7 +478,6 @@ def send_test_push(sub: PushEndpoint, principal: Operator, browser: Browser, pus
 
 
 # ---------------------------------------------------------------- this browser's key
-Registry = Annotated[BrowserRegistry, Depends(get_browser_registry)]
 Guard = Annotated[ReplayGuard, Depends(get_replay_guard)]
 
 
@@ -422,7 +511,48 @@ def register_browser(body: BrowserRegister, request: Request, _: Operator, regis
 @v1.get("/browsers/me", tags=["browsers"], response_model=BrowserInfo)
 def this_browser(browser: Browser, registry: Registry) -> BrowserInfo:
     record = registry.active(browser.browser_id)
-    return BrowserInfo(browser_id=record.browser_id, created_at=record.created_at, label=record.label)
+    return BrowserInfo(browser_id=record.browser_id, created_at=record.created_at, label=record.label, role=record.role)
+
+
+@v1.put("/browsers/me", tags=["browsers"], response_model=BrowserInfo)
+def describe_browser(body: BrowserUpdate, browser: Browser, registry: Registry) -> BrowserInfo:
+    """This device's name (what the team sees when it answers) and its place in the escalation."""
+    record = registry.rename(browser.browser_id, body.label, body.role)
+    return BrowserInfo(browser_id=record.browser_id, created_at=record.created_at, label=record.label, role=record.role)
+
+
+@v1.get("/team", tags=["browsers"], response_model=Team)
+def get_team(browser: Browser, registry: Registry, push: Push, settings: Annotated[Settings, Depends(get_settings)]) -> Team:
+    """The devices that share this monitoring data, and whether an alert can reach them."""
+    reachable = push.subscribed(browser.owner_id) if push.public_key else set()
+    return Team(escalation_seconds=settings.escalation_seconds, devices=[
+        TeamDevice(browser_id=r.browser_id, created_at=r.created_at, label=r.name, role=r.role, this_device=r.browser_id == browser.browser_id,
+                   notifications=r.browser_id in reachable) for r in registry.members(browser.owner_id)])
+
+
+@v1.post("/team/invite", tags=["browsers"], response_model=Invite)
+def invite_device(response: Response, browser: Browser, registry: Registry) -> Invite:
+    """A code for one more device: it works once, for ten minutes. Whoever uses it sees this team's cameras and alerts."""
+    response.headers["Cache-Control"] = "no-store"
+    code, expires_at = registry.invite(browser.owner_id)
+    return Invite(code=code, expires_at=expires_at)
+
+
+@v1.post("/team/join", tags=["browsers"], response_model=BrowserInfo)
+def join_team(body: BrowserJoin, request: Request, _: Operator, registry: Registry, guard: Guard) -> BrowserInfo:
+    record = registry.join(_new_key_proof(request, guard, body.public_key), body.invite_code, body.label, body.role)
+    return BrowserInfo(browser_id=record.browser_id, created_at=record.created_at, label=record.label, role=record.role)
+
+
+@v1.post("/team/{browser_id}/remove", tags=["browsers"], status_code=204)
+def remove_device(browser_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")], browser: Browser, registry: Registry, push: Push, hub: Hub) -> Response:
+    """Stop another device: it loses the data, the live stream and the notifications now."""
+    if browser_id == browser.browser_id:
+        raise ApiError(409, "this_device", "Use “forget this browser” to remove the device you are using.")
+    registry.remove(browser.owner_id, browser_id)
+    push.remove_device(browser_id)
+    hub.disconnect(browser_id)
+    return Response(status_code=204)
 
 
 @v1.post("/browsers/forget", tags=["browsers"], status_code=204)
@@ -487,12 +617,20 @@ def live_start(browser: Browser, runner: Runner, sessions: Sessions) -> dict:
 
 
 @v1.post("/live/stop", tags=["live"])
-def live_stop(browser: Browser, runner: Runner, sessions: Sessions) -> dict:
+def live_stop(browser: Browser, runner: Runner, sessions: Sessions, loop: Response_) -> dict:
     """Stop this browser's own session. Its incidents and snapshots stay, visible only in this browser."""
     state = _runner(runner).call("/internal/stop", {"owner": browser.owner_id})
     if state.get("stopped_id"):
         sessions.end(str(state["stopped_id"]))
+    loop.expect_silence(browser.owner_id, session_id=state.get("stopped_id"))
     return _own_state(state, browser.owner_id)
+
+
+@v1.post("/live/cameras/{camera_id}/stopped", tags=["live"], status_code=204)
+def live_camera_stopped(camera_id: CameraId, browser: Browser, loop: Response_) -> Response:
+    """Someone turned this camera off on purpose, so its silence is not an alert."""
+    loop.expect_silence(browser.owner_id, camera_id=camera_id)
+    return Response(status_code=204)
 
 
 @v1.post("/live/join", tags=["live"])
@@ -502,10 +640,11 @@ def live_join(body: LiveJoin, browser: Browser, runner: Runner) -> dict:
 
 
 @v1.post("/worker/session/end", tags=["worker"], status_code=204)
-def worker_session_end(source: Ingest, sessions: Sessions) -> Response:
+def worker_session_end(source: Ingest, sessions: Sessions, loop: Response_, background: BackgroundTasks) -> Response:
     """The GPU worker reports that its session ended (with the session's own ingest token)."""
     if source.session_id:
         sessions.end(source.session_id)
+        background.add_task(loop.session_ended, source.owner_id, source.session_id)
     return Response(status_code=204)
 
 

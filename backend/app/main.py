@@ -1,12 +1,40 @@
 """FastAPI application factory. Run with: uvicorn app.main:app --reload (from backend/)."""
 
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.routes import health_router, v1
 from .config import get_settings
-from .dependencies import get_push_sender
+from .dependencies import get_push_sender, response_service_for
 from .errors import install_error_handlers
+
+log = logging.getLogger(__name__)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Runs the response timer (services/response.py) for as long as the server runs."""
+
+    async def timer() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(lambda: response_service_for(get_settings()).tick())
+            except Exception:  # the timer must outlive anything that goes wrong in one round
+                log.exception("the response timer failed; trying again")
+            await asyncio.sleep(1)
+
+    task = asyncio.create_task(timer())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def create_app() -> FastAPI:
@@ -19,6 +47,7 @@ def create_app() -> FastAPI:
         description="Incident API for the SpectriX Ai first milestone. Times are UTC; clients display Asia/Karachi (PKT).",
         docs_url=None if settings.app_env == "production" else "/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,

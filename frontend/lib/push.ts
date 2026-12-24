@@ -2,6 +2,7 @@
 
 import { fetchPushKey, removePush, savePush, sendTestPush } from "./api";
 import { MONITORED_CAMERA } from "./cameras";
+import { API_BASE_URL } from "./config";
 
 /**
  * install: an iPhone or iPad, where this works only from the Home Screen. blocked: refused in the browser's settings.
@@ -42,7 +43,9 @@ function remember(uid: string | null) {
 }
 
 async function subscribe(token: string, uid: string, key: string) {
-  const worker = MONITORED_CAMERA ? `/push-sw.js?${new URLSearchParams({ camera: MONITORED_CAMERA.id, name: MONITORED_CAMERA.name })}` : "/push-sw.js";
+  const names = MONITORED_CAMERA ? { camera: MONITORED_CAMERA.id, name: MONITORED_CAMERA.name } : undefined;
+  // `api`: where the service worker reports that it has shown a notification.
+  const worker = `/push-sw.js?${new URLSearchParams({ ...names, api: API_BASE_URL })}`;
   await navigator.serviceWorker.register(worker, { scope: "/", updateViaCache: "none" });
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();

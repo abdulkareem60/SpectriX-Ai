@@ -8,6 +8,7 @@ import Logo from "./Logo";
 import SystemStatus from "./SystemStatus";
 import { useAuth } from "./AuthProvider";
 import { useConsoleData } from "./console/ConsoleData";
+import SosButton from "./response/SosButton";
 import { SITE_NAME } from "@/lib/cameras";
 import { dayPKT, useNow } from "@/lib/time";
 
@@ -32,6 +33,7 @@ export default function TopHeader() {
 
       <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-3 lg:gap-4">
         <span className="hidden text-xs font-medium uppercase text-ui-muted lg:block">{now ? dayPKT(now) : ""}</span>
+        <SosButton />
         <Link
           href="/incidents"
           aria-label={hasNew ? `${newCount} new incidents` : "Incidents"}

@@ -69,6 +69,7 @@ class MemoryBrowserRepository:
         self._lock = threading.Lock()
         self._browsers: dict[str, BrowserRecord] = {}
         self._recovery: dict[str, str] = {}  # recovery hash -> owner_id
+        self._invites: dict[str, tuple[str, datetime]] = {}  # invite hash -> (owner_id, expires_at)
 
     def get(self, browser_id: str) -> BrowserRecord | None:
         with self._lock:
@@ -102,6 +103,28 @@ class MemoryBrowserRepository:
             self._recovery[new_hash] = record.owner_id
             return revoked
 
+    def add(self, record: BrowserRecord) -> None:
+        with self._lock:
+            self._browsers.setdefault(record.browser_id, record)
+
+    def members(self, owner_id: str) -> list[BrowserRecord]:
+        with self._lock:
+            return [b for b in self._browsers.values() if b.owner_id == owner_id]
+
+    def describe(self, browser_id: str, label: str, role: str) -> None:
+        with self._lock:
+            if browser_id in self._browsers:
+                self._browsers[browser_id] = replace(self._browsers[browser_id], label=label, role=role)
+
+    def save_invite(self, code_hash: str, owner_id: str, expires_at: datetime) -> None:
+        with self._lock:
+            self._invites[code_hash] = (owner_id, expires_at)
+
+    def take_invite(self, code_hash: str, now: datetime) -> str | None:
+        with self._lock:
+            owner_id, expires_at = self._invites.pop(code_hash, (None, now))
+            return owner_id if owner_id is not None and now < expires_at else None
+
 
 class MemorySessionRepository:
     def __init__(self) -> None:
@@ -121,6 +144,16 @@ class MemorySessionRepository:
             s = self._items.get(session_id)
             if s is not None and s.ended_at is None:
                 self._items[session_id] = replace(s, ended_at=at)
+
+    def add_camera(self, session_id: str, camera_id: str) -> None:
+        with self._lock:
+            s = self._items.get(session_id)
+            if s is not None and camera_id not in s.cameras:
+                self._items[session_id] = replace(s, cameras=(*s.cameras, camera_id))
+
+    def running(self, now: datetime) -> list[MonitoringSession]:
+        with self._lock:
+            return [s for s in self._items.values() if s.ended_at is None and s.expires_at > now]
 
 
 class MemoryDocumentStore:
@@ -226,6 +259,10 @@ class MemoryIncidentRepository:
             updated = mutate(current)
             self._incidents[incident_id] = updated
             return updated
+
+    def awaiting_answer(self) -> list[Incident]:
+        with self._lock:
+            return [i for i in self._incidents.values() if i.escalate_at is not None and i.owner_id is not None]
 
     def ping(self) -> None:
         return None

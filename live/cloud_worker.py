@@ -22,11 +22,13 @@ import numpy as np
 from livekit import rtc
 
 from nigah_worker.checkin import CheckinService
+from nigah_worker.drill import DrillRunner
 from nigah_worker.events import new_session_id
 from nigah_worker.live import EvidenceUploader
 from nigah_worker.preview import PreviewUploader
 from nigah_worker.publisher import EventApiClient, EventPublisher
 from nigah_worker.zone_sync import ZoneApiClient, ZoneSync, ZoneSyncError
+from nigah_worker.picture import PictureCheck
 from nigah_worker.pipeline import run_pipeline
 from nigah_worker.remote_detection import _bytetrack
 from nigah_worker.rules import RestrictedZoneRule
@@ -152,11 +154,15 @@ class Camera:
         self.sync: ZoneSync | None = None
         self.preview: PreviewUploader | None = None
         self.checkin: CheckinService | None = None
+        self.drills: DrillRunner | None = None
+        self.picture_now: np.ndarray | None = None  # the newest analysed picture, for a drill
+        self.picture_check = PictureCheck()
         api = worker.api
         if api:
             self.sync = ZoneSync(ZoneApiClient(api.url, api.key, timeout=70.0), camera_id, Path(api.work_dir) / f"zones-{camera_id}.json",
                                  api.zone_poll_seconds, self.stop)
-            self.preview = PreviewUploader(api.url, api.key, camera_id)
+            self.drills = DrillRunner(api.url, api.key, camera_id, worker.detector.detect, lambda: (self.picture_now, self.rule.zones), worker.rule_args, worker.evidence)
+            self.preview = PreviewUploader(api.url, api.key, camera_id, on_drill=self.drills.start)
             self.preview.start()
             self.checkin = CheckinService(api.url, api.key, camera_id, self.rule.anchor, api.zone_poll_seconds)
             self.checkin.start()
@@ -194,6 +200,9 @@ class Camera:
             restarted = n > 0 and (at - last_at > self.rule.track_gap_seconds)
             self.size, last_at, n = size, at, n + 1
             self.current = (ts, fid, at)
+            self.picture_now = img
+            if self.preview is not None:
+                self.preview.picture = self.picture_check.update(img, at)
             # The worker's clock is used for alerts: a phone's clock can be wrong. The device time only matches boxes to frames.
             yield Frame(img, fid or n, datetime.fromtimestamp(at, UTC), restarted)
 
@@ -261,7 +270,7 @@ class Camera:
         with self.cond:
             self.cond.notify()
         self.thread.join(timeout=5)
-        for part in (self.checkin, self.preview, self.sync):
+        for part in (self.checkin, self.preview, self.sync, self.drills):
             if part is not None:
                 try:
                     part.close()

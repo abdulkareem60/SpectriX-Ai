@@ -37,7 +37,9 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
           <span className="absolute -left-px top-3 h-[55px] w-[3px] rounded-full bg-ui-danger" />
           <p className="text-[11px] font-semibold text-ui-danger">NEEDS REVIEW</p>
           <h2 className="mt-4 text-[19px] font-semibold leading-6">{eventLabel(incident.event_type)}</h2>
-          <p className="mt-2 text-xs text-ui-muted">A person may have entered a restricted area.</p>
+          <p className="mt-2 text-xs text-ui-muted">
+            {incident.event_type === "sos" ? `${incident.raised_by_label ?? "A team device"} asked for help.` : incident.event_type === "monitoring_stopped" ? (incident.message ?? "Pictures from this camera stopped arriving.") : incident.event_type === "drill" ? "A test of the whole chain. Nobody was really there." : "A person may have entered a restricted area."}
+          </p>
           <dl className="mt-4 grid grid-cols-[113px_1fr] gap-y-[17px] border-t border-ui-line pt-5 text-xs leading-4">
             <dt className="text-ui-muted">Incident</dt>
             <dd className="font-medium">{shortId(incident.id)}</dd>
@@ -48,8 +50,12 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
             </dd>
             <dt className="text-ui-muted">Camera</dt>
             <dd className="font-medium">{[cameraName(incident.camera_id), cameraCode(incident.camera_id)].filter(Boolean).join(" · ")}</dd>
-            <dt className="text-ui-muted">Restricted zone</dt>
-            <dd className="font-medium">{zoneName(incident.zone_id)}</dd>
+            {incident.zone_id && (
+              <>
+                <dt className="text-ui-muted">Restricted zone</dt>
+                <dd className="font-medium">{zoneName(incident.zone_id)}</dd>
+              </>
+            )}
           </dl>
           <button
             type="button"
@@ -63,9 +69,12 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
         <section className={panel}>
           {state.phase === "ready" ? (
             <>
-              <p className="text-[11px] font-semibold text-ui-ok">ALL CLEAR</p>
+              {/* "All clear" only while someone is looking: no alerts from a camera that nobody watches means nothing. */}
+              <p className={`text-[11px] font-semibold ${detection.active ? "text-ui-ok" : "text-ui-warn"}`} data-testid="camera-verdict">{detection.active ? "ALL CLEAR" : "NOT BEING WATCHED"}</p>
               <h2 className="mt-4 text-[19px] font-semibold leading-6">Nothing to review</h2>
-              <p className="mt-2 text-xs leading-[18px] text-ui-muted">There are no new incidents from this camera.</p>
+              <p className="mt-2 text-xs leading-[18px] text-ui-muted">
+                {detection.active ? "There are no new incidents from this camera." : "There are no new incidents, but this camera isn’t being analysed right now. Something could be missed."}
+              </p>
             </>
           ) : (
             <IncidentsStateMessage compact state={state} onRetry={onRetry} />
@@ -199,7 +208,7 @@ export function CameraActivity({ state, onReview }: Pick<CameraPanelsProps, "sta
                 <span className="absolute -left-2 top-[23px] w-40 text-xs font-medium tabular-nums max-sm:w-20">
                   {clockPKT(incident.occurred_at)}
                   <span className={`mt-2 block text-[11px] font-normal ${isNew ? "text-ui-danger" : "text-ui-muted"}`}>
-                    <span className="max-sm:hidden">Zone entry · </span>
+                    <span className="max-sm:hidden">{incident.event_type === "restricted_zone_entry" ? "Zone entry" : eventLabel(incident.event_type)} · </span>
                     {what}
                   </span>
                 </span>

@@ -51,9 +51,10 @@ export function useTodayEntries(live: LiveStream | null): { state: TodayEntries;
 
   useEffect(() => {
     if (!live) return;
-    const offIncident = live.onIncident(({ incident }) =>
-      setPushed((old) => ((old.get(incident.id)?.event_count ?? 0) >= incident.event_count ? old : new Map(old).set(incident.id, incident))),
-    );
+    const offIncident = live.onIncident(({ incident }) => {
+      if (incident.event_type !== "restricted_zone_entry") return; // a drill, an SOS or a silent camera is not an entry
+      setPushed((old) => ((old.get(incident.id)?.event_count ?? 0) >= incident.event_count ? old : new Map(old).set(incident.id, incident)));
+    });
     const offStatus = live.onStatus((s) => {
       if (s === "open") void load(); // anything pushed while disconnected was not replayed
     });

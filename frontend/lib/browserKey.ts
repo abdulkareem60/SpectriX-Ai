@@ -237,6 +237,28 @@ export async function restoreWithRecoveryCode(getToken: () => Promise<string>, c
   }
 }
 
+/**
+ * Joins a response team with a code from one of its devices. This makes a NEW key, so what this browser monitored on
+ * its own is not mixed in: it stays with its own recovery code.
+ */
+export async function joinWithInvite(getToken: () => Promise<string>, code: string, label: string, role: string): Promise<void> {
+  const stored = await newKey();
+  const path = "/v1/team/join";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const proof = await sign(stored, "POST", pathOf(`${API_BASE_URL}${path}`), true);
+    const { status, body } = await post(path, await getToken(), proof, { public_key: stored.jwk, invite_code: code.trim(), label, role });
+    if (status === 200 && typeof body.browser_id === "string") {
+      await writeStored({ ...stored, browserId: body.browser_id, pendingCode: null });
+      loading = null;
+      setShownCode(null);
+      return;
+    }
+    if (attempt === 0 && correctClock(body)) continue;
+    if (status === 400 || status === 422) throw new BrowserKeyError("That code isn’t valid. It works once, for ten minutes. Ask for a new one.", body.error?.code);
+    throw new BrowserKeyError(body.error?.message ?? "This device couldn’t join. Try again in a moment.", body.error?.code);
+  }
+}
+
 /** A short, readable form of this browser's ID for Settings (or null before it is set up). */
 export async function thisBrowserId(): Promise<string | null> {
   return (await readStored())?.browserId ?? null;

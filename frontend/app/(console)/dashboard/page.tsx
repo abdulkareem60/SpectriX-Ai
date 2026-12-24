@@ -14,6 +14,7 @@ import StatePanel, { quietButton } from "@/components/StatePanel";
 import { useConsoleData } from "@/components/console/ConsoleData";
 import { CameraActivity, CameraPanels, RecordedPanels } from "@/components/console/ExpandedCamera";
 import type { FeedState } from "@/components/console/FeedCard";
+import ProofCard from "@/components/response/ProofCard";
 import IncidentReviewDialog from "@/components/console/IncidentReviewDialog";
 import MonitoringOverview from "@/components/console/MonitoringOverview";
 import PeopleCount from "@/components/console/PeopleCount";
@@ -186,6 +187,7 @@ function Dashboard() {
           {LIVE_CONTROL_URL && <LiveMonitoring />}
         </div>
       )}
+      {auth.status === "signed-in" && !expanded && <ProofCard />}
 
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
         <section className="min-w-0 flex-1" aria-label={expanded ? "Camera" : "Camera feeds"}>

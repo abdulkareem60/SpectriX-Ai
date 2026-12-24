@@ -7,6 +7,7 @@ Layout:
   push_subscriptions/{sha256 of endpoint}   a browser that asked for notifications
   browsers/{browser_id}                     a registered browser key and the owner whose data it may see
   browser_recovery/{sha256 of code}         an owner's current recovery code (hash only)
+  browser_invites/{sha256 of code}          a single-use, ten-minute code to join an owner's team (hash only)
   monitoring_sessions/{session_id}          a GPU session: its owner and the hash of its ingest token
   browser_owners/{owner_id}/...             that owner's zones and Registered People records (people, cards,
                                             permissions, people_pilot, checkins, incident_identity, people_audit)
@@ -19,7 +20,7 @@ owner's record is never returned. Records without an owner (the laptop worker, o
 
 import os
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from google.api_core.exceptions import AlreadyExists, NotFound
@@ -155,6 +156,12 @@ class FirestoreIncidentRepository:
         except NotFound:
             return None
 
+    def awaiting_answer(self) -> list[Incident]:
+        # A range filter matches only documents where the field is a date, so answered and older incidents are not read.
+        # One field, so Firestore's automatic index is enough.
+        q = self._col.where(filter=FieldFilter("escalate_at", ">", datetime(2000, 1, 1, tzinfo=UTC)))
+        return [i for i in map(_from_snap, q.stream()) if i.owner_id is not None]
+
     def ping(self) -> None:
         # Cheap read; raises if the database or emulator is unreachable.
         next(iter(self._col.limit(1).stream()), None)
@@ -273,16 +280,17 @@ class FirestoreZoneRepository:
 # ---------------------------------------------------------------- browser keys and monitoring sessions
 BROWSERS = "browsers"
 RECOVERY = "browser_recovery"
+INVITES = "browser_invites"
 SESSIONS = "monitoring_sessions"
 
 
 def _browser_doc(r: BrowserRecord) -> dict[str, Any]:
-    return {"owner_id": r.owner_id, "public_key": r.public_key, "created_at": r.created_at, "revoked_at": r.revoked_at, "label": r.label}
+    return {"owner_id": r.owner_id, "public_key": r.public_key, "created_at": r.created_at, "revoked_at": r.revoked_at, "label": r.label, "role": r.role}
 
 
 def _browser_from(snap: firestore.DocumentSnapshot) -> BrowserRecord:
     d = snap.to_dict() or {}
-    return BrowserRecord(snap.id, d["owner_id"], dict(d["public_key"]), d["created_at"], d.get("revoked_at"), d.get("label", ""))
+    return BrowserRecord(snap.id, d["owner_id"], dict(d["public_key"]), d["created_at"], d.get("revoked_at"), d.get("label", ""), d.get("role", "responder"))
 
 
 class FirestoreBrowserRepository:
@@ -290,6 +298,7 @@ class FirestoreBrowserRepository:
         self._db = client
         self._col = client.collection(BROWSERS)
         self._rec = client.collection(RECOVERY)
+        self._inv = client.collection(INVITES)
 
     def get(self, browser_id: str) -> BrowserRecord | None:
         snap = self._col.document(browser_id).get()
@@ -331,6 +340,37 @@ class FirestoreBrowserRepository:
 
         return run(self._db.transaction())
 
+    def add(self, record: BrowserRecord) -> None:
+        self._col.document(record.browser_id).create(_browser_doc(record))
+
+    def members(self, owner_id: str) -> list[BrowserRecord]:
+        return [_browser_from(s) for s in self._col.where(filter=FieldFilter("owner_id", "==", owner_id)).stream()]
+
+    def describe(self, browser_id: str, label: str, role: str) -> None:
+        self._col.document(browser_id).update({"label": label, "role": role})
+
+    def save_invite(self, code_hash: str, owner_id: str, expires_at: datetime) -> None:
+        self._inv.document(code_hash).set({"owner_id": owner_id, "expires_at": expires_at})
+
+    def take_invite(self, code_hash: str, now: datetime) -> str | None:
+        ref = self._inv.document(code_hash)
+
+        @firestore.transactional
+        def run(txn: firestore.Transaction) -> str | None:
+            snap = ref.get(transaction=txn)
+            if not snap.exists:
+                return None
+            txn.delete(ref)
+            d = snap.to_dict() or {}
+            return d["owner_id"] if now < d["expires_at"] else None
+
+        return run(self._db.transaction())
+
+
+def _session_from(snap: firestore.DocumentSnapshot) -> MonitoringSession:
+    d = snap.to_dict() or {}
+    return MonitoringSession(snap.id, d["owner_id"], d["token_hash"], d["created_at"], d["expires_at"], d.get("ended_at"), tuple(d.get("cameras", ())))
+
 
 class FirestoreSessionRepository:
     def __init__(self, client: firestore.Client) -> None:
@@ -339,21 +379,27 @@ class FirestoreSessionRepository:
     def create(self, session: MonitoringSession) -> None:
         self._col.document(session.session_id).create({
             "owner_id": session.owner_id, "token_hash": session.token_hash, "created_at": session.created_at,
-            "expires_at": session.expires_at, "ended_at": session.ended_at,
+            "expires_at": session.expires_at, "ended_at": session.ended_at, "cameras": list(session.cameras),
         })
 
     def get(self, session_id: str) -> MonitoringSession | None:
         snap = self._col.document(session_id).get()
         if not snap.exists:
             return None
-        d = snap.to_dict() or {}
-        return MonitoringSession(snap.id, d["owner_id"], d["token_hash"], d["created_at"], d["expires_at"], d.get("ended_at"))
+        return _session_from(snap)
 
     def end(self, session_id: str, at: datetime) -> None:
         ref = self._col.document(session_id)
         snap = ref.get()
         if snap.exists and (snap.to_dict() or {}).get("ended_at") is None:
             ref.update({"ended_at": at})
+
+    def add_camera(self, session_id: str, camera_id: str) -> None:
+        self._col.document(session_id).update({"cameras": firestore.ArrayUnion([camera_id])})
+
+    def running(self, now: datetime) -> list[MonitoringSession]:
+        found = map(_session_from, self._col.where(filter=FieldFilter("expires_at", ">", now)).stream())
+        return [s for s in found if s.ended_at is None]
 
 
 # ---------------------------------------------------------------- Registered People

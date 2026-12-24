@@ -44,8 +44,8 @@ export default function BrowserPrivacySettings() {
         This browser
       </h2>
       <p className="mt-3 text-xs leading-5 text-ui-muted">
-        Monitoring started here, with its alerts, snapshots and reports, is visible only in this browser profile. Others signed in with the
-        same login on another browser don’t see it. Signing out keeps it here.
+        Monitoring started here, with its alerts, snapshots and reports, is visible only in this browser profile and in the
+        devices of its response team. Others signed in with the same login don’t see it. Signing out keeps it here.
       </p>
       <p className="mt-3 text-xs">
         <span className="text-ui-muted">Browser ID </span>
@@ -56,7 +56,7 @@ export default function BrowserPrivacySettings() {
         <label htmlFor="recovery-code" className="text-xs font-semibold">
           Restore with a recovery code
         </label>
-        <p className="mt-1 text-[11px] leading-4 text-ui-muted">Moves that monitoring data to this browser. Monitoring done here before stays with this browser’s own code.</p>
+        <p className="mt-1 text-[11px] leading-4 text-ui-muted">Moves that monitoring data to this browser and stops every other device of its team. Monitoring done here before stays with this browser’s own code.</p>
         <div className="mt-2 flex gap-2">
           <input
             id="recovery-code"

@@ -20,7 +20,7 @@ export async function readPeriod(token: string, from: string, to: string, signal
   const items: Incident[] = [];
   let cursor: string | null = null;
   do {
-    const page = await listIncidents(token, { occurred_from: from, occurred_to: to, limit: 100, cursor }, signal);
+    const page = await listIncidents(token, { event_type: "restricted_zone_entry", occurred_from: from, occurred_to: to, limit: 100, cursor }, signal);
     items.push(...page.items);
     cursor = page.next_cursor;
   } while (cursor && items.length < PERIOD_LIMIT);

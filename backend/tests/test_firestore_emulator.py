@@ -5,6 +5,7 @@ Run: firebase emulators:exec --only firestore "python -m pytest -m emulator" (fr
 
 import os
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -290,3 +291,50 @@ def test_firestore_two_people_in_the_same_second_are_two_incidents(service: Inci
     results = [service.ingest(_event(track_id=t, idempotency_key=f"cam-1:z:s1:{t}:restricted_zone_entry"), OWNER, "s1") for t in (1, 2)]
     assert [r.outcome for r in results] == ["created", "created"]
     assert len(service.list(OWNER, IncidentFilters(), 10, None).items) == 2
+
+
+# ---------------------------------------------------------------- response loop and teams
+def test_response_loop_storage() -> None:
+    from app.repositories.firestore import FirestoreIncidentRepository, make_client
+    from app.schemas.incidents import Location
+
+    repo = FirestoreIncidentRepository(make_client(f"demo-nigahsense-test-{uuid.uuid4().hex[:8]}"))
+    escalating = IncidentService(repo, escalate_after=timedelta(seconds=30))
+    first = escalating.ingest(_event(), OWNER, "s1").incident_id
+    IncidentService(repo).ingest(_event(idempotency_key="cam-1:z:s1:9:restricted_zone_entry"), OWNER, "s1")  # an incident without a deadline
+    assert [i.id for i in repo.awaiting_answer()] == [first]
+    where = Location(latitude=24.86, longitude=67.01, accuracy_m=9.5, taken_at=datetime.now(UTC))
+    repo.update(first, OWNER, lambda i: i.model_copy(update={"location": where}))
+    assert repo.get(first, OWNER).location.accuracy_m == 9.5
+    answered = escalating.acknowledge(first, OWNER, "op-1", None, "b1", "Gate")
+    assert [t.kind for t in repo.get(first, OWNER).timeline] == ["opened", "acknowledged"] and answered.escalate_at is None
+    assert repo.awaiting_answer() == []
+
+
+def test_team_and_session_storage() -> None:
+    from app.browsers import BrowserRecord
+    from app.repositories.base import MonitoringSession
+    from app.repositories.firestore import (
+        FirestoreBrowserRepository,
+        FirestoreSessionRepository,
+        make_client,
+    )
+
+    client = make_client(f"demo-nigahsense-test-{uuid.uuid4().hex[:8]}")
+    now, key = datetime.now(UTC), {"kty": "EC", "crv": "P-256", "x": "x", "y": "y"}
+    repo = FirestoreBrowserRepository(client)
+    repo.create(BrowserRecord("t1", "own_team", key, now), "recovery")
+    repo.add(BrowserRecord("t2", "own_team", key, now, None, "Guard", "backup"))
+    repo.describe("t2", "Chair", "responder")
+    assert {(r.browser_id, r.name, r.role) for r in repo.members("own_team")} == {("t1", "Device t1", "responder"), ("t2", "Chair", "responder")}
+    repo.save_invite("h1", "own_team", now + timedelta(minutes=10))
+    repo.save_invite("h2", "own_team", now - timedelta(seconds=1))
+    assert [repo.take_invite(h, now) for h in ("h1", "h1", "h2", "nope")] == ["own_team", None, None, None]
+
+    sessions = FirestoreSessionRepository(client)
+    for name, ends in (("a" * 24, 1), ("b" * 24, 1), ("c" * 24, -1)):
+        sessions.create(MonitoringSession(name, "own_team", "h", now, now + timedelta(hours=ends)))
+    sessions.add_camera("a" * 24, "cam-1")
+    sessions.add_camera("a" * 24, "cam-1")
+    sessions.end("b" * 24, now)
+    assert [(s.session_id, s.cameras) for s in sessions.running(now) if s.owner_id == "own_team"] == [("a" * 24, ("cam-1",))]

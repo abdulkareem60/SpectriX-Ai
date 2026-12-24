@@ -11,7 +11,7 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from py_vapid import Vapid
@@ -32,6 +32,13 @@ MAX_AGE = timedelta(days=30)
 
 Outcome = Literal["sent", "gone", "failed"]
 Send = Callable[[StoredSubscription, dict], Outcome]
+
+
+class Delivery(NamedTuple):
+    """`sent`: accepted by the push services. It does not mean that the phone showed it or that anyone looked."""
+
+    sent: int
+    failed: int
 
 
 def subscription_id(endpoint: str) -> str:
@@ -77,11 +84,11 @@ class PushService:
             raise ApiError(503, "push_disabled", "Notifications are not set up on this server.")
         return self._send
 
-    def subscribe(self, sub: PushSubscribe, uid: str, owner_id: str) -> None:
+    def subscribe(self, sub: PushSubscribe, uid: str, owner_id: str, browser_id: str | None = None) -> None:
         """Notifications for `owner_id`'s incidents only (the browser that subscribes)."""
         self._sender()
         self._repo.save(subscription_id(sub.endpoint), StoredSubscription(
-            endpoint=sub.endpoint, p256dh=sub.keys.p256dh, auth=sub.keys.auth, uid=uid, saved_at=self._clock(), owner_id=owner_id))
+            endpoint=sub.endpoint, p256dh=sub.keys.p256dh, auth=sub.keys.auth, uid=uid, saved_at=self._clock(), owner_id=owner_id, browser_id=browser_id))
 
     def unsubscribe(self, endpoint: str) -> None:
         """The endpoint is a long random address only that browser knows, so holding it is enough to remove it."""
@@ -99,28 +106,44 @@ class PushService:
         if outcome == "failed":
             raise ApiError(502, "push_failed", "The notification service did not accept the message.")
 
-    def notify_incident(self, incident: Incident) -> None:
-        """Tell the incident owner's subscribed devices about a new incident. Runs in the background and never raises.
-        An incident without an owner (the laptop worker) notifies nobody, since no browser can open it."""
+    def subscribed(self, owner_id: str) -> set[str]:
+        """The owner's devices that would be notified now."""
+        oldest = self._clock() - MAX_AGE
+        return {s.browser_id for _, s in self._repo.list() if s.owner_id == owner_id and s.browser_id and s.saved_at >= oldest}
+
+    def remove_device(self, browser_id: str) -> None:
+        for key, sub in self._repo.list():
+            if sub.browser_id == browser_id:
+                self._repo.delete(key)
+
+    def notify_incident(self, incident: Incident, wanted: Callable[[StoredSubscription], bool] = lambda _: True,
+                        receipt: Callable[[StoredSubscription], str] | None = None, **extra: object) -> Delivery | None:
+        """Tell the incident owner's subscribed devices (those that are `wanted`) about an incident. Runs in the
+        background and never raises. None: notifications are off, or the incident has no owner (the laptop worker), so
+        no browser could open it. `receipt` makes the token a device sends back once it has shown the message."""
         if self._send is None or incident.owner_id is None:
-            return
+            return None
         send = self._send
         try:
             message = {"kind": "incident", "id": incident.id, "event_type": incident.event_type, "camera_id": incident.camera_id,
-                       "zone_id": incident.zone_id, "occurred_at": incident.occurred_at.isoformat()}
+                       "zone_id": incident.zone_id, "occurred_at": incident.occurred_at.isoformat(), **extra}
             oldest = self._clock() - MAX_AGE
 
             def one(item: tuple[str, StoredSubscription]) -> Outcome:
                 key, sub = item
-                outcome = "gone" if sub.saved_at < oldest else send(sub, message)
+                outcome = "gone" if sub.saved_at < oldest else send(sub, message if receipt is None else {**message, "receipt": receipt(sub)})
                 if outcome == "gone":
                     self._repo.delete(key)
                 return outcome
 
-            subs = [(k, s) for k, s in self._repo.list() if s.owner_id is not None and s.owner_id == incident.owner_id]
-            if subs:
-                with ThreadPoolExecutor(max_workers=min(8, len(subs))) as pool:
-                    results = list(pool.map(one, subs))
-                log.info("incident %s: %d sent, %d gone, %d failed", incident.id, *(results.count(k) for k in ("sent", "gone", "failed")))
+            subs = [(k, s) for k, s in self._repo.list() if s.owner_id is not None and s.owner_id == incident.owner_id and wanted(s)]
+            if not subs:
+                return Delivery(0, 0)
+            with ThreadPoolExecutor(max_workers=min(8, len(subs))) as pool:
+                results = list(pool.map(one, subs))
+            sent, gone, failed = (results.count(k) for k in ("sent", "gone", "failed"))
+            log.info("incident %s: %d sent, %d gone, %d failed", incident.id, sent, gone, failed)
+            return Delivery(sent, gone + failed)
         except Exception:
             log.exception("notifications for %s failed", incident.id)
+            return Delivery(0, 0)

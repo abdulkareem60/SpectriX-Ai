@@ -10,7 +10,8 @@ from datetime import UTC, datetime, timedelta
 from ..errors import ApiError
 from ..repositories.base import IncidentRepository, InvalidCursor
 from ..schemas.events import IngestResult, VisionEventV1
-from ..schemas.incidents import Incident, IncidentFilters, IncidentList
+from ..schemas.incidents import Incident, IncidentFilters, IncidentList, TimelineEntry
+from . import drill
 
 MAX_EVIDENCE_PER_INCIDENT = 20
 INCIDENT_ID_RE = re.compile(r"^inc_[0-9a-f]{24}$")
@@ -44,10 +45,12 @@ def decode_cursor(cursor: str | None) -> str | None:
 
 
 class IncidentService:
-    def __init__(self, repo: IncidentRepository, max_future_skew_seconds: int = 300, clock: Callable[[], datetime] = utcnow) -> None:
+    def __init__(self, repo: IncidentRepository, max_future_skew_seconds: int = 300, clock: Callable[[], datetime] = utcnow,
+                 escalate_after: timedelta | None = None) -> None:
         self._repo = repo
         self._skew = timedelta(seconds=max_future_skew_seconds)
         self._clock = clock
+        self._escalate_after = escalate_after  # None: incidents never escalate
 
     def ingest(self, event: VisionEventV1, owner_id: str | None = None, session_id: str | None = None) -> IngestResult:
         return self.ingest_with_incident(event, owner_id, session_id)[0]
@@ -69,7 +72,9 @@ class IncidentService:
                     track_id=event.track_id, detection_score=event.detection_score, occurred_at=occurred,
                     last_event_at=occurred, event_count=1, first_event_id=str(event.event_id),
                     evidence=[evidence] if evidence else [], created_at=now, updated_at=now,
-                    owner_id=owner_id, session_id=session_id,
+                    owner_id=owner_id, session_id=session_id, timeline=[TimelineEntry(at=now, kind="opened")],
+                    # Nobody can answer an incident without an owner, so it has no deadline.
+                    escalate_at=now + self._escalate_after if self._escalate_after and owner_id else None,
                 )
             if existing.owner_id != owner_id or (existing.event_type, existing.camera_id, existing.zone_id, existing.track_id) != (event.event_type, event.camera_id, event.zone_id, event.track_id):
                 raise ApiError(409, "idempotency_key_conflict", "This idempotency_key already belongs to a different camera, zone, track or event type.")
@@ -111,7 +116,9 @@ class IncidentService:
             raise ApiError(404, "incident_not_found", "Incident not found.")
         return incident
 
-    def acknowledge(self, incident_id: str, owner_id: str, user_id: str, note: str | None) -> Incident:
+    def acknowledge(self, incident_id: str, owner_id: str, user_id: str, note: str | None, browser_id: str | None = None,
+                    label: str | None = None) -> Incident:
+        """Someone takes responsibility: the first device to answer is kept, and the escalation ends."""
         if not INCIDENT_ID_RE.match(incident_id):
             raise ApiError(404, "incident_not_found", "Incident not found.")
         now = self._clock()
@@ -119,9 +126,15 @@ class IncidentService:
         def mutate(current: Incident) -> Incident:
             if current.status == "acknowledged":
                 return current  # Repeating the request is harmless; the first acknowledgement is kept.
+            if browser_id is not None and current.raised_by_browser == browser_id:
+                # Otherwise the person asking for help could end the search for someone to help them.
+                raise ApiError(409, "own_sos", "Another device has to answer your SOS. Cancel it if you are safe.")
             return current.model_copy(update={
                 "status": "acknowledged", "acknowledged_at": now, "acknowledged_by": user_id,
                 "acknowledgement_note": (note or "").strip() or None, "updated_at": now,
+                "acknowledged_by_browser": browser_id, "acknowledged_by_label": label, "escalate_at": None,
+                "timeline": [*current.timeline, TimelineEntry(at=now, kind="acknowledged", by=label)],
+                **(drill.answered(current, now, label) if current.event_type == "drill" else {}),
             })
 
         updated = self._repo.update(incident_id, owner_id, mutate)

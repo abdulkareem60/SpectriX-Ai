@@ -23,8 +23,10 @@ QUEUE_SIZE = 256
 
 
 class Subscription:
-    def __init__(self, sub_id: int, loop: asyncio.AbstractEventLoop, cameras: frozenset[str], owner_id: str) -> None:
+    def __init__(self, sub_id: int, loop: asyncio.AbstractEventLoop, cameras: frozenset[str], owner_id: str, browser_id: str | None = None) -> None:
         self.id = sub_id
+        self.browser_id = browser_id
+        self.closed = False
         self.loop = loop
         self.owner_id = owner_id  # the browser owner: it receives only that owner's incidents and detections
         self.cameras = cameras  # that owner's cameras whose detections this client wants
@@ -44,20 +46,32 @@ class LiveHub:
         with self._lock:
             return len(self._subs)
 
-    def subscribe(self, cameras: frozenset[str], owner_id: str) -> Subscription:
+    def subscribe(self, cameras: frozenset[str], owner_id: str, browser_id: str | None = None) -> Subscription:
         """Call from the event loop that will read the queue."""
         loop = asyncio.get_running_loop()
         with self._lock:
             if len(self._subs) >= self._max:
                 raise ApiError(429, "too_many_streams", f"At most {self._max} live streams can be open at once.")
             self._next_id += 1
-            sub = Subscription(self._next_id, loop, cameras, owner_id)
+            sub = Subscription(self._next_id, loop, cameras, owner_id, browser_id)
             self._subs[sub.id] = sub
         return sub
 
     def unsubscribe(self, sub: Subscription) -> None:
         with self._lock:
             self._subs.pop(sub.id, None)
+
+    def disconnect(self, browser_id: str) -> None:
+        """End a removed device's open streams now instead of when they next reconnect."""
+        with self._lock:
+            targets = [s for s in self._subs.values() if s.browser_id == browser_id]
+        for sub in targets:
+            sub.closed = True
+            self.unsubscribe(sub)
+            try:
+                sub.loop.call_soon_threadsafe(_offer, sub, ("closed", "{}"))
+            except RuntimeError:
+                pass
 
     def publish(self, kind: str, data: dict[str, Any], camera_id: str | None = None, owner_id: str | None = None) -> int:
         """Send one message to `owner_id`'s interested subscribers; returns how many were offered it. A message without

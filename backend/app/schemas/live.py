@@ -1,5 +1,6 @@
 """Payloads for live detections (worker -> API -> dashboard) and the camera's live-video link."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -47,3 +48,15 @@ class LiveVideo(BaseModel):
     camera_id: str
     kind: Literal["webrtc-whep"]
     url: str  # the relay's WHEP endpoint for this camera; never the camera's own address or password
+
+
+class WatchedCamera(BaseModel):
+    camera_id: str
+    state: Literal["active", "stopped"]
+    last_seen_at: datetime
+    problem: Literal["frozen", "dark", "covered"] | None = None  # frames arrive, but they show nothing useful
+    incident_id: str | None = None  # the "monitoring stopped" alert of this silence
+
+
+class MonitoringStatus(BaseModel):
+    cameras: list[WatchedCamera]

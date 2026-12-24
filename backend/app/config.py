@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     # A session's ingest token keeps working this long after the session stops, for snapshots still uploading.
     session_end_grace_seconds: int = Field(default=60, ge=0, le=600)
 
+    # Response loop (services/response.py). An alert nobody answers within this time goes to every device of the team,
+    # and is repeated. 0 turns escalation off.
+    escalation_seconds: int = Field(default=30, ge=0, le=3600)
+    # A monitored camera whose analysed frames stop arriving for this long raises a "monitoring stopped" alert. The
+    # worker sends about one a second. 0 turns the check off.
+    monitoring_stale_seconds: int = Field(default=15, ge=0, le=600)
+
     # Local development only. Google/Firebase SDKs read these from the process environment.
     firestore_emulator_host: str = ""
     firebase_auth_emulator_host: str = ""

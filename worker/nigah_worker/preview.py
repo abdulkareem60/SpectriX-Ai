@@ -13,6 +13,7 @@ The camera URL never leaves the worker; the API only receives finished JPEG fram
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 
 import cv2
@@ -47,6 +48,7 @@ class PreviewUploader:
         timeout: float = 5.0,
         transport: httpx.BaseTransport | None = None,
         clock=time.monotonic,
+        on_drill: Callable[[str], None] | None = None,
     ) -> None:
         if not worker_key:
             raise ValueError("NIGAHSENSE_WORKER_KEY is empty; the API will refuse preview frames without it.")
@@ -57,6 +59,8 @@ class PreviewUploader:
         self._max_width = max_width
         self._quality = jpeg_quality
         self._clock = clock
+        self._on_drill = on_drill  # the API asks for a proof drill in its answer (see drill.py)
+        self.picture: str | None = None  # frozen, dark or covered (see picture.py); sent with every frame
         self._next_due = 0.0
         self._lock = threading.Lock()
         self._pending: tuple[np.ndarray, datetime] | None = None
@@ -105,7 +109,8 @@ class PreviewUploader:
         try:
             body = encode_preview(image, self._max_width, self._quality)
             r = self._client.put(self._path, content=body,
-                                 headers={"Content-Type": "image/jpeg", "X-Captured-At": captured_at.isoformat()})
+                                 headers={"Content-Type": "image/jpeg", "X-Captured-At": captured_at.isoformat(),
+                                          **({"X-Picture": self.picture} if self.picture else {})})
             ok = r.status_code == 204
             error = "" if ok else f"HTTP {r.status_code}: {_message(r)}"
         except (httpx.HTTPError, ValueError, cv2.error) as e:
@@ -116,6 +121,8 @@ class PreviewUploader:
             if self._failing_since is not None:
                 log.info("Preview uploads resumed after %.0fs", now - self._failing_since)
                 self._failing_since = None
+            if self._on_drill is not None and r.headers.get("X-Drill"):
+                self._on_drill(r.headers["X-Drill"])
             return True
         self.failed += 1
         if self._failing_since is None:
