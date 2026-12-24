@@ -255,7 +255,7 @@ What was tried and did **not** remove the duplicate:
 | Field | Source |
 |---|---|
 | `event_id` | New UUID per event; reused on every retry |
-| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` …. An entry that joins an open incident carries the key and `track_id` of the entry that opened it |
+| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` …. The same person entering again within the cooldown reuses their own incident's key; another person never does |
 | `session_id` (inside the key) | Set per worker run, because track IDs restart at every run |
 | `occurred_at` | UTC time of the confirming frame. For files, the run start time plus the position in the video, never in the future. For live sources, the wall clock |
 | `detection_score` | Highest detector confidence during the confirmation frames |

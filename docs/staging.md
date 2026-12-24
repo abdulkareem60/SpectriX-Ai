@@ -15,7 +15,7 @@ This is for **test data only**. It is not production: one shared login, no per-p
 
 These come from the providers' public pages when this was written. Check the live pages and consoles before relying on a number.
 
-- **Render Free:** a service sleeps after about 15 minutes without traffic and takes about a minute to wake. Free web services get 750 instance hours per workspace per month; one always-on service uses about 744, so run only this one service in the workspace. An open dashboard tab or a running worker keeps it awake.
+- **Render Free:** a service sleeps after about 15 minutes without traffic and takes about a minute to wake. Free web services get 750 instance hours per workspace per month; one always-on service uses about 744. Two services (production's and staging's API) share those hours, so let both sleep when nobody is testing, or use a second workspace. An open dashboard tab or a running worker keeps it awake.
 - **Vercel Hobby:** for personal, non-commercial use under Vercel's terms. Confirm that this project qualifies before using it.
 - **Firebase Spark, Firestore:** about 50,000 reads and 20,000 writes per day, 1 GiB stored, one free database per project. When the daily limit is reached, Firestore requests fail until it resets (midnight US Pacific) and the API returns errors.
 - **Read use (estimate, not measured):** the website refreshes the incident list every 15 seconds and does not pause when its tab is hidden, and the worker checks for changed zones on a timer. A few dashboard tabs left open all day can use up the daily reads. Close tabs when you are not testing, keep `zone_poll_seconds = 60` or higher, and look at Firebase console, Firestore, Usage after the first full day.
@@ -56,6 +56,7 @@ The API and the website need each other's addresses, so go in this order. Each s
    | `LIVE_RUNNER_URL` | for live monitoring: the Modal `web` address (see [`live/README.md`](../live/README.md)) |
    | `LIVE_RUNNER_KEY` | for live monitoring: a generated secret (secret), the same value as in the Modal secret `spectrix-live-api` |
    | `CORS_ORIGINS` | the website address, `https://<project>.vercel.app`, no trailing slash (use `http://localhost:3000` until it exists) |
+   | `FIRESTORE_COLLECTION_PREFIX` | `staging_` for a staging API that shares a Firebase project with production; empty otherwise. See "A separate staging API" |
    | `VAPID_PRIVATE_KEY` | optional, for phone and laptop notifications (secret): see section 6 |
    | `GCP_SERVICE_ACCOUNT_JSON` | the whole service-account JSON (secret). The container writes it to a private temp file at start and removes it from the environment |
 
@@ -119,6 +120,21 @@ On the laptop that has the camera, in `worker/`, after the normal worker setup (
 2. On each device: sign in, open **Settings**, turn on **Incident notifications**, allow them, then **Send a test**. On an iPhone (iOS 16.4 or later), first use Share, **Add to Home Screen**, and open the site from there.
 
 Each new incident sends one notification to every subscribed device. Signing out stops them on that device, and a device on which nobody opens the dashboard for 30 days is dropped. Disabling a login does **not** stop devices already subscribed with it: delete its documents in `push_subscriptions` as well.
+
+## A separate staging API
+
+Production and staging must not share one API service: the private-monitoring API refuses the older website, and an older API would list the new private incidents. While they share one Firebase project, keep them apart like this:
+
+1. **Render**: a second Free web service from this repository, branch `staging`, Root Directory `backend`, Docker, Auto-Deploy off. Copy the variables of section 2, with new values for `WORKER_API_KEYS`, `VAPID_PRIVATE_KEY` and `LIVE_RUNNER_KEY`, `FIRESTORE_COLLECTION_PREFIX=staging_`, and only the staging websites in `CORS_ORIGINS`. Leave the existing service alone.
+2. **Firestore indexes**: `npx firebase-tools@15 deploy --only firestore:indexes --project <project-id>`. Answer **No** if it offers to delete indexes. Wait until the console shows them as Enabled.
+3. **Modal**: deploy from `live/` as in its README, with `NIGAHSENSE_API_URL` in the secret `spectrix-live-api` set to the new address and the same `LIVE_RUNNER_KEY`. There is one app name, so check first that production does not use it.
+4. **Vercel**, staging project only: set `NEXT_PUBLIC_API_BASE_URL` to the new address, then push `staging` (or redeploy).
+
+Order: API, then website, then worker. To undo, go back in the reverse order. Snapshots stay readable in the Firebase console, in `staging_evidence`.
+
+## Registered people pilot
+
+On **Registered people** (Supervisor): choose the camera and zone, draw the check-in spot outside the zone, register a test person, give a permission, and print the card at 100% size. Then, with monitoring on, stand alone on the spot, hold the card flat towards the camera for a second or two, and walk into the zone within 30 seconds. Use test names only.
 
 ## Each testing session
 
