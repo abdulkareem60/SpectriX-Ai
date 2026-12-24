@@ -125,7 +125,7 @@ Each new incident sends one notification to every subscribed device. Signing out
 
 Production and staging must not share one API service: the private-monitoring API refuses the older website, and an older API would list the new private incidents. While they share one Firebase project, keep them apart like this:
 
-1. **Render**: a second Free web service from this repository, branch `staging`, Root Directory `backend`, Docker, Auto-Deploy off. Copy the variables of section 2, with new values for `WORKER_API_KEYS`, `VAPID_PRIVATE_KEY` and `LIVE_RUNNER_KEY`, `FIRESTORE_COLLECTION_PREFIX=staging_`, and only the staging websites in `CORS_ORIGINS`. Leave the existing service alone.
+1. **Render**: New, Blueprint, this repository and the branch to test. [`render.yaml`](../render.yaml) creates a second Free service with its own keys and asks only for `FIREBASE_PROJECT_ID` and `GCP_SERVICE_ACCOUNT_JSON`. Afterwards add `LIVE_RUNNER_URL` (from step 3) and a new `VAPID_PRIVATE_KEY`. Leave the existing service alone.
 2. **Firestore indexes**: `npx firebase-tools@15 deploy --only firestore:indexes --project <project-id>`. Answer **No** if it offers to delete indexes. Wait until the console shows them as Enabled.
 3. **Modal**: deploy from `live/` as in its README, with `NIGAHSENSE_API_URL` in the secret `spectrix-live-api` set to the new address and the same `LIVE_RUNNER_KEY`. There is one app name, so check first that production does not use it.
 4. **Vercel**, staging project only: set `NEXT_PUBLIC_API_BASE_URL` to the new address, then push `staging` (or redeploy).

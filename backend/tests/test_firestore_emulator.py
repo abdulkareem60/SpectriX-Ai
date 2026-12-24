@@ -247,3 +247,46 @@ def test_push_subscriptions_round_trip() -> None:
     repo.delete(key)
     repo.delete(key)  # removing it twice is harmless
     assert repo.get(key) is None
+
+
+# ---------------------------------------------------------------- Registered People and the staging prefix
+def _client(prefix: str = "", project: str | None = None):
+    from app.repositories.firestore import make_client
+
+    return make_client(project or f"demo-nigahsense-test-{uuid.uuid4().hex[:8]}", prefix)
+
+
+@pytest.mark.parametrize("prefix", ["", "staging_"])
+def test_firestore_documents_round_trip_and_stay_with_their_owner(prefix) -> None:
+    from app.repositories.firestore import FirestoreDocumentStore
+
+    store = FirestoreDocumentStore(_client(prefix))
+    assert store.create(OWNER, "cards", "c1", {"person_id": "p1", "n": 1}) and not store.create(OWNER, "cards", "c1", {"person_id": "x"})
+    store.set(OWNER, "cards", "c2", {"person_id": "p2"})
+    assert store.update(OWNER, "cards", "c1", lambda d: {**d, "n": d["n"] + 1})["n"] == 2
+    assert store.update(OWNER, "cards", "c3", lambda d: {"new": d is None}) == {"new": True}
+    assert store.find(OWNER, "cards", "person_id", "p2") == [{"person_id": "p2"}] and len(store.find(OWNER, "cards")) == 3
+    assert set(store.get_many(OWNER, "cards", ["c1", "c2", "missing"])) == {"c1", "c2"}
+    assert store.get(OTHER, "cards", "c1") is None and store.find(OTHER, "cards") == []
+    store.delete(OWNER, "cards", "c1")
+    assert store.get(OWNER, "cards", "c1") is None
+
+
+def test_firestore_prefix_keeps_two_servers_apart_in_one_project() -> None:
+    from app.repositories.firestore import FirestoreIncidentRepository
+
+    project = f"demo-nigahsense-test-{uuid.uuid4().hex[:8]}"
+    production, staging = _client(project=project), _client("staging_", project)
+    mine = IncidentService(FirestoreIncidentRepository(staging))
+    incident = mine.ingest(_event(), OWNER, "s1").incident_id
+    mine.ingest(_event(detection_score=0.95), OWNER, "s1")  # events are a subcollection: the prefix is applied once
+    assert mine.get(incident, OWNER).event_count == 2
+    assert [i.id for i in mine.list(OWNER, IncidentFilters(status="new"), 10, None).items] == [incident]
+    assert {c.id for c in production.collections()} == {"staging_incidents"}  # the name the indexes are made for
+    assert list(production.collection("incidents").stream()) == []
+
+
+def test_firestore_two_people_in_the_same_second_are_two_incidents(service: IncidentService) -> None:
+    results = [service.ingest(_event(track_id=t, idempotency_key=f"cam-1:z:s1:{t}:restricted_zone_entry"), OWNER, "s1") for t in (1, 2)]
+    assert [r.outcome for r in results] == ["created", "created"]
+    assert len(service.list(OWNER, IncidentFilters(), 10, None).items) == 2
