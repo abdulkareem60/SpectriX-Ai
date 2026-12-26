@@ -246,6 +246,18 @@ export async function fetchEvidence(token: string, uri: string, signal?: AbortSi
 }
 
 /** GET /v1/push/config: the key to subscribe with, or null when the server has no notifications. */
+/**
+ * A one-time code (10 minutes) that lets ANOTHER device, such as the phone that sends a camera, share this browser's
+ * monitoring. Only give it to a device you use yourself: that device then sees this browser's cameras and incidents.
+ */
+export async function createDeviceLink(token: string): Promise<{ link_code: string; expires_at: string }> {
+  const body = (await request("/v1/browsers/links", { token, method: "POST" })) as { link_code?: unknown; expires_at?: unknown };
+  if (typeof body.link_code !== "string" || typeof body.expires_at !== "string") {
+    throw new ApiError("bad_response", "The API returned an unexpected device code.");
+  }
+  return { link_code: body.link_code, expires_at: body.expires_at };
+}
+
 export async function fetchPushKey(token: string): Promise<string | null> {
   const body = (await request("/v1/push/config", { token })) as { public_key?: unknown } | null;
   return typeof body?.public_key === "string" ? body.public_key : null;

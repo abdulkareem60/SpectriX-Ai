@@ -217,6 +217,28 @@ def test_firestore_browser_keys_forget_and_recover() -> None:
     assert repo.get("b2").revoked_at is not None
 
 
+def test_firestore_device_link_is_one_time_and_keeps_other_keys() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.browsers import BrowserRecord, link_hash, recovery_hash
+    from app.repositories.firestore import FirestoreBrowserRepository, make_client
+
+    repo = FirestoreBrowserRepository(make_client(f"demo-nigahsense-test-{uuid.uuid4().hex[:8]}"))
+    now = datetime.now(UTC)
+    key = {"kty": "EC", "crv": "P-256", "x": "x" * 43, "y": "y" * 43}
+    repo.create(BrowserRecord("laptop", OWNER, key, now), recovery_hash("CODE-ONE"))
+    repo.create_link(link_hash("ABCDE-FGHJK"), OWNER, "laptop", now + timedelta(minutes=10))
+    phone = repo.use_link(link_hash("ABCDE-FGHJK"), now, lambda owner: BrowserRecord("phone", owner, key, now))
+    assert phone.owner_id == OWNER and repo.get("phone").owner_id == OWNER
+    assert repo.get("laptop").revoked_at is None  # linking stops no other key
+    with pytest.raises(KeyError):  # used up
+        repo.use_link(link_hash("ABCDE-FGHJK"), now, lambda owner: BrowserRecord("tablet", owner, key, now))
+    repo.create_link(link_hash("LATE1-LATE2"), OWNER, "laptop", now)
+    with pytest.raises(KeyError):  # expired
+        repo.use_link(link_hash("LATE1-LATE2"), now, lambda owner: BrowserRecord("tablet", owner, key, now))
+    assert repo.get("tablet") is None
+
+
 def test_firestore_monitoring_sessions_round_trip() -> None:
     from datetime import UTC, datetime, timedelta
 

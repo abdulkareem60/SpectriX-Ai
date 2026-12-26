@@ -10,6 +10,12 @@ Data belongs to an OWNER (a random ID), not directly to a key: a browser key poi
 one key per owner. The one-time recovery code moves an owner to a new key (a new browser), and the old key stops
 working, without rewriting any incident or snapshot.
 
+A DEVICE LINK lets the owner use a second device (for example the phone that sends a camera, next to the laptop that
+watches it) with the SAME monitoring data. A device that already belongs to the owner asks for a link code: one-time,
+valid LINK_TTL_SECONDS, shown only on that device. Entered on the new device, it adds that device's NEW key to the
+owner, and no other key is stopped. Without the code, another browser on the same login gets nothing. Each linked
+device can be stopped on its own ("forget this browser"); a later recovery still stops every key of the owner.
+
 This is privacy BETWEEN BROWSERS on top of the shared login, not proof of who a person is.
 """
 
@@ -36,6 +42,8 @@ PROOF_TYPE = "spx-proof"
 PROOF_MAX_AGE_SECONDS = 60
 CACHE_SECONDS = 60.0  # how long a browser record is reused before it is read again (Firestore reads cost quota)
 BROWSER_ID_LEN = 43  # base64url SHA-256 thumbprint
+LINK_TTL_SECONDS = 600  # a device link code works once, for 10 minutes
+LINKS_PER_OWNER_PER_DAY = 20
 
 
 def b64url(data: bytes) -> str:
@@ -65,6 +73,18 @@ def new_recovery_code() -> str:
     alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     raw = "".join(secrets.choice(alphabet) for _ in range(20))
     return "-".join(raw[i : i + 4] for i in range(0, 20, 4))
+
+
+def new_link_code() -> str:
+    """About 50 random bits, as two groups of five from the same alphabet: XXXXX-XXXXX. Short-lived and one-time."""
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    raw = "".join(secrets.choice(alphabet) for _ in range(10))
+    return raw[:5] + "-" + raw[5:]
+
+
+def link_hash(code: str) -> str:
+    normal = "".join(ch for ch in code.upper() if ch.isalnum())
+    return hashlib.sha256(("spectrix-link:" + normal).encode()).hexdigest()
 
 
 def recovery_hash(code: str) -> str:
@@ -159,6 +179,7 @@ class BrowserRegistry:
         self._cache: dict[str, tuple[float, BrowserRecord | None]] = {}
         self._lock = threading.Lock()
         self._day, self._registered_today = "", 0
+        self._links_today: dict[str, int] = {}
 
     def get(self, browser_id: str) -> BrowserRecord | None:
         now = time.monotonic()
@@ -229,6 +250,37 @@ class BrowserRegistry:
         for old in [*revoked, browser_id]:
             self._forget_cached(old)
         return record, new_code
+
+
+    def create_link(self, owner_id: str, issued_by: str) -> tuple[str, datetime]:
+        """A one-time code that adds ANOTHER device to this owner (see the module docstring). Only its hash is kept."""
+        now = self._clock()
+        with self._lock:
+            day = now.strftime("%Y-%m-%d")
+            if day != self._day:
+                self._day, self._registered_today, self._links_today = day, 0, {}
+            if self._links_today.get(owner_id, 0) >= LINKS_PER_OWNER_PER_DAY:
+                raise ApiError(429, "too_many_links", "Too many device codes today. Try again tomorrow.")
+            self._links_today[owner_id] = self._links_today.get(owner_id, 0) + 1
+        code = new_link_code()
+        expires_at = datetime.fromtimestamp(now.timestamp() + LINK_TTL_SECONDS, UTC)
+        self._repo.create_link(link_hash(code), owner_id, issued_by, expires_at)
+        return code, expires_at
+
+    def link(self, key: dict[str, str], code: str, label: str) -> BrowserRecord:
+        """Add this NEW key to the owner of a valid link code, and use the code up. Earlier keys keep working."""
+        browser_id = thumbprint(key)
+        if self._repo.get(browser_id) is not None:
+            # The website always links a freshly made key; an existing one keeps its own data and owner.
+            raise ApiError(409, "browser_already_set_up", "This key is already set up. Reload the page and try again.")
+        now = self._clock()
+        try:
+            record = self._repo.use_link(link_hash(code), now,
+                                         lambda owner_id: BrowserRecord(browser_id, owner_id, key, now, None, label[:80]))
+        except KeyError:
+            raise ApiError(400, "invalid_link_code", "That device code is not valid or has expired. Make a new one.") from None
+        self._forget_cached(browser_id)
+        return record
 
 
 def constant_time_equal(a: str, b: str) -> bool:

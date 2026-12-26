@@ -30,6 +30,10 @@ Rules carried over from Phase 0
 - **GPU lifecycle.** One GPU (two browsers pressing Start get one session; the other sees "busy"). It stops by itself after 2 minutes without a camera, after 60 minutes, at 3 GPU hours a day, or after 45 s without LiveKit; a shorter LiveKit drop does not stop it.
 - **Re-entry cooldown.** Every person gets their own incident and notification, also when two enter together or seconds apart. Only the same tracked person coming back within 30 s is added to their own incident ("3 entries") without a second notification. After 30 s, a zone edit or a camera break of more than 5 s, the next entry is a new incident. Someone the tracker loses for more than a second can alert twice: it cannot tell them from a new person.
 
+A phone that sends a camera to a laptop's dashboard must first be linked to that laptop's browser (Settings, "Use this
+monitoring on another device"); otherwise it is a different owner with its own room. See the addendum in
+`docs/proposals/member-accounts.md`.
+
 Cameras: `CAMERAS` in `app.py` must match `NEXT_PUBLIC_LIVE_CAMERAS` on the website (`id|Name|Area,...`).
 
 Deploy and test (from the repository root, with Modal signed in):

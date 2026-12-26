@@ -183,7 +183,8 @@ def test_every_monitoring_data_endpoint_needs_this_browser(client) -> None:
     """Deny by default: an endpoint that serves monitoring data and forgets the browser check fails here."""
     from app.api.routes import v1
 
-    open_for_signed_in = {("POST", "/v1/browsers"), ("POST", "/v1/browsers/recover"), ("GET", "/v1/push/config"),
+    # Signed by the NEW key they set up (checked in their own tests): registration, recovery and the device link.
+    open_for_signed_in = {("POST", "/v1/browsers"), ("POST", "/v1/browsers/recover"), ("POST", "/v1/browsers/link"), ("GET", "/v1/push/config"),
                           ("POST", "/v1/push/subscription/remove"), ("GET", "/v1/cameras/{camera_id}/live")}
     checked = 0
     for route in v1.routes:

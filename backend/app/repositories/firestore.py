@@ -7,6 +7,7 @@ Layout:
   push_subscriptions/{sha256 of endpoint}   a browser that asked for notifications
   browsers/{browser_id}                     a registered browser key and the owner whose data it may see
   browser_recovery/{sha256 of code}         an owner's current recovery code (hash only)
+  browser_links/{sha256 of code}            a one-time device link code for an owner (hash only, 10 minutes)
   monitoring_sessions/{session_id}          a GPU session: its owner and the hash of its ingest token
   browser_owners/{owner_id}/...             that owner's zones and Registered People records (people, cards,
                                             permissions, people_pilot, checkins, incident_identity, people_audit)
@@ -273,6 +274,7 @@ class FirestoreZoneRepository:
 # ---------------------------------------------------------------- browser keys and monitoring sessions
 BROWSERS = "browsers"
 RECOVERY = "browser_recovery"
+LINKS = "browser_links"
 SESSIONS = "monitoring_sessions"
 
 
@@ -290,6 +292,7 @@ class FirestoreBrowserRepository:
         self._db = client
         self._col = client.collection(BROWSERS)
         self._rec = client.collection(RECOVERY)
+        self._links = client.collection(LINKS)
 
     def get(self, browser_id: str) -> BrowserRecord | None:
         snap = self._col.document(browser_id).get()
@@ -328,6 +331,25 @@ class FirestoreBrowserRepository:
             txn.delete(old_ref)
             txn.set(new_ref, {"owner_id": record.owner_id, "created_at": at})
             return revoked
+
+        return run(self._db.transaction())
+
+    def create_link(self, link_hash: str, owner_id: str, issued_by: str, expires_at: datetime) -> None:
+        self._links.document(link_hash).create({"owner_id": owner_id, "issued_by": issued_by, "expires_at": expires_at})
+
+    def use_link(self, link_hash: str, at: datetime, make: Callable[[str], BrowserRecord]) -> BrowserRecord:
+        ref = self._links.document(link_hash)
+
+        @firestore.transactional
+        def run(txn: firestore.Transaction) -> BrowserRecord:
+            snap = ref.get(transaction=txn)
+            d = (snap.to_dict() or {}) if snap.exists else {}
+            if not d or d.get("owner_id") is None or at >= d["expires_at"]:
+                raise KeyError("link code missing, used or expired")
+            record = make(d["owner_id"])
+            txn.create(self._col.document(record.browser_id), _browser_doc(record))
+            txn.delete(ref)
+            return record
 
         return run(self._db.transaction())
 

@@ -20,6 +20,15 @@ class BrowserRecover(BrowserRegister):
     recovery_code: Annotated[str, StringConstraints(min_length=20, max_length=40, pattern=re.compile(r"^[A-Za-z0-9 -]+$"))]
 
 
+class BrowserLink(BrowserRegister):
+    link_code: Annotated[str, StringConstraints(min_length=10, max_length=20, pattern=re.compile(r"^[A-Za-z0-9 -]+$"))]
+
+
+class BrowserLinkCode(BaseModel):
+    link_code: str
+    expires_at: datetime
+
+
 class BrowserRegistered(BaseModel):
     browser_id: str
     created_at: datetime

@@ -48,6 +48,8 @@ from ..errors import ApiError, error_body
 from ..repositories.base import IncidentRepository
 from ..schemas.browsers import (
     BrowserInfo,
+    BrowserLink,
+    BrowserLinkCode,
     BrowserRecover,
     BrowserRegister,
     BrowserRegistered,
@@ -441,6 +443,22 @@ def recover_browser(body: BrowserRecover, request: Request, _: Operator, registr
     except KeyError:
         raise ApiError(400, "invalid_recovery_code", "That recovery code is not valid.") from None
     return BrowserRegistered(browser_id=record.browser_id, created_at=record.created_at, recovery_code=code)
+
+
+@v1.post("/browsers/links", tags=["browsers"], response_model=BrowserLinkCode, status_code=201)
+def create_device_link(browser: Browser, registry: Registry) -> BrowserLinkCode:
+    """A one-time code (10 minutes) to add ANOTHER device, such as the phone that sends a camera, to this browser's
+    monitoring data. Only this browser's owner can make one, and only someone who has the code can use it."""
+    code, expires_at = registry.create_link(browser.owner_id, browser.browser_id)
+    return BrowserLinkCode(link_code=code, expires_at=expires_at)
+
+
+@v1.post("/browsers/link", tags=["browsers"], response_model=BrowserRegistered)
+def link_device(body: BrowserLink, request: Request, _: Operator, registry: Registry, guard: Guard) -> BrowserRegistered:
+    """Set up this device with a NEW key that shares the monitoring data of the device that made `link_code`. No other
+    key stops working, and no recovery code is shown: the owner's code stays where it was."""
+    record = registry.link(_new_key_proof(request, guard, body.public_key), body.link_code, body.label)
+    return BrowserRegistered(browser_id=record.browser_id, created_at=record.created_at, recovery_code=None)
 
 
 # ---------------------------------------------------------------- private live monitoring
