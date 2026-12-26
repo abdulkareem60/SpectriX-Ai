@@ -32,6 +32,7 @@ from ..browsers import (
 from ..config import Settings, get_settings
 from ..dependencies import (
     get_browser_registry,
+    get_camera_stops,
     get_evidence_service,
     get_incident_service,
     get_live_hub,
@@ -48,9 +49,12 @@ from ..errors import ApiError, error_body
 from ..repositories.base import IncidentRepository
 from ..schemas.browsers import (
     BrowserInfo,
+    BrowserLink,
+    BrowserLinkCode,
     BrowserRecover,
     BrowserRegister,
     BrowserRegistered,
+    CameraStop,
     LiveJoin,
 )
 from ..schemas.events import EventType, IngestResult, VisionEventV1
@@ -88,6 +92,7 @@ from ..security import (
     require_operator,
     require_zone_editor,
 )
+from ..services.camera_stops import CameraStops
 from ..services.evidence import EvidenceService, parse_file_name
 from ..services.incidents import IncidentService
 from ..services.live import LiveHub, sse
@@ -443,6 +448,22 @@ def recover_browser(body: BrowserRecover, request: Request, _: Operator, registr
     return BrowserRegistered(browser_id=record.browser_id, created_at=record.created_at, recovery_code=code)
 
 
+@v1.post("/browsers/links", tags=["browsers"], response_model=BrowserLinkCode, status_code=201)
+def create_device_link(browser: Browser, registry: Registry) -> BrowserLinkCode:
+    """A one-time code (10 minutes) to add ANOTHER device, such as the phone that sends a camera, to this browser's
+    monitoring data. Only this browser's owner can make one, and only someone who has the code can use it."""
+    code, expires_at = registry.create_link(browser.owner_id, browser.browser_id)
+    return BrowserLinkCode(link_code=code, expires_at=expires_at)
+
+
+@v1.post("/browsers/link", tags=["browsers"], response_model=BrowserRegistered)
+def link_device(body: BrowserLink, request: Request, _: Operator, registry: Registry, guard: Guard) -> BrowserRegistered:
+    """Set up this device with a NEW key that shares the monitoring data of the device that made `link_code`. No other
+    key stops working, and no recovery code is shown: the owner's code stays where it was."""
+    record = registry.link(_new_key_proof(request, guard, body.public_key), body.link_code, body.label)
+    return BrowserRegistered(browser_id=record.browser_id, created_at=record.created_at, recovery_code=None)
+
+
 # ---------------------------------------------------------------- private live monitoring
 Sessions = Annotated[SessionRegistry, Depends(get_session_registry)]
 
@@ -468,9 +489,29 @@ def _own_state(state: dict, owner_id: str) -> dict:
     return dict(BUSY)
 
 
+Stops = Annotated[CameraStops, Depends(get_camera_stops)]
+
+
 @v1.post("/live/state", tags=["live"])
-def live_state(browser: Browser, runner: Runner) -> dict:
-    return _own_state(_runner(runner).call("/internal/state", {"owner": browser.owner_id}), browser.owner_id)
+def live_state(browser: Browser, runner: Runner, stops: Stops) -> dict:
+    """This browser's session, and `stops`: how often each of its cameras was asked to stop (see services/camera_stops)."""
+    state = _own_state(_runner(runner).call("/internal/state", {"owner": browser.owner_id}), browser.owner_id)
+    return state | {"stops": stops.counters(browser.owner_id)}
+
+
+@v1.post("/live/cameras/stop", tags=["live"])
+def live_camera_stop(body: CameraStop, browser: Browser, runner: Runner, sessions: Sessions, stops: Stops) -> dict:
+    """Ask one camera of this browser's monitoring (every camera when `camera` is empty) to stop sending, on whichever
+    linked device sends it. Stopping every camera also ends the detection session at once."""
+    counters = stops.request(browser.owner_id, body.camera)
+    if body.camera:
+        state = _own_state(_runner(runner).call("/internal/state", {"owner": browser.owner_id}), browser.owner_id)
+    else:
+        raw = _runner(runner).call("/internal/stop", {"owner": browser.owner_id})
+        if raw.get("stopped_id"):
+            sessions.end(str(raw["stopped_id"]))
+        state = _own_state(raw, browser.owner_id)
+    return state | {"stops": counters}
 
 
 @v1.post("/live/start", tags=["live"])
@@ -479,8 +520,12 @@ def live_start(browser: Browser, runner: Runner, sessions: Sessions) -> dict:
     the GPU, the answer says only that no GPU is free."""
     run = _runner(runner)
     session, token = sessions.create(browser.owner_id)
-    state = run.call("/internal/start", {"id": session.session_id, "owner": browser.owner_id, "room": room_for(browser.owner_id),
-                                         "token": token})
+    try:
+        state = run.call("/internal/start", {"id": session.session_id, "owner": browser.owner_id, "room": room_for(browser.owner_id),
+                                             "token": token})
+    except ApiError:
+        sessions.end(session.session_id)  # the runner refused or could not be reached: this session never ran
+        raise
     if state.get("owner") not in (None, browser.owner_id) or state.get("id") != session.session_id:
         sessions.end(session.session_id)  # not started (GPU busy, daily limit, or this browser's session already running)
     return _own_state(state, browser.owner_id)

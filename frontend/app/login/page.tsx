@@ -3,7 +3,7 @@
 // Operator sign-in. Layout and form design ported from Musaykah's AuthForm
 // (feature/incident-review-ui); the simulated sign-in is replaced by Firebase Auth.
 // No sign-up: operator accounts and roles are created by an administrator.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FirebaseError } from "firebase/app";
@@ -30,6 +30,11 @@ function signInMessage(err: unknown): string {
   return "We couldn’t sign you in. Try again in a moment.";
 }
 
+/** Where to go after signing in: the phone camera screen when it sent people here, otherwise the dashboard. */
+function nextPage(): string {
+  return new URLSearchParams(window.location.search).get("next") === "/camera" ? "/camera" : "/dashboard";
+}
+
 export default function LoginPage() {
   const { state, signIn, signOut } = useAuth();
   const router = useRouter();
@@ -38,6 +43,10 @@ export default function LoginPage() {
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Already signed in and sent here from the phone camera screen: go straight back to it.
+  useEffect(() => {
+    if (state.status === "signed-in" && nextPage() === "/camera") router.replace("/camera");
+  }, [state.status, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,7 +57,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signIn(email.trim(), password);
-      router.push("/dashboard");
+      router.push(nextPage());
     } catch (err) {
       setError(signInMessage(err));
     } finally {

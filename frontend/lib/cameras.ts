@@ -33,7 +33,16 @@ function readable(id: string): string {
   return words.map((w, i) => (i === 0 ? w[0].toUpperCase() + w.slice(1) : w.length === 1 ? w.toUpperCase() : w)).join(" ") || id;
 }
 
-export const cameraName = (id: string): string => (id === MONITORED_CAMERA?.id ? MONITORED_CAMERA.name : readable(id));
+/** Names of the phone and laptop cameras (NEXT_PUBLIC_LIVE_CAMERAS, "id|Name|Area,…"), so incidents use the dashboard's names. */
+const LIVE_NAMES: Record<string, string> = Object.fromEntries(
+  (process.env.NEXT_PUBLIC_LIVE_CAMERAS ?? "")
+    .split(",")
+    .map((item) => item.split("|").map((s) => s.trim()))
+    .filter(([id, name]) => id && name)
+    .map(([id, name]) => [id, name]),
+);
+
+export const cameraName = (id: string): string => (id === MONITORED_CAMERA?.id ? MONITORED_CAMERA.name : (LIVE_NAMES[id] ?? readable(id)));
 export const cameraCode = (id: string): string | null => (id === MONITORED_CAMERA?.id ? MONITORED_CAMERA.code : null);
 /** Incidents carry the zone's ID only, which is made from the name it was first saved with. */
 export const zoneName = (id: string): string => readable(id);

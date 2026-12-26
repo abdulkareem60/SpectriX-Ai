@@ -69,6 +69,7 @@ class MemoryBrowserRepository:
         self._lock = threading.Lock()
         self._browsers: dict[str, BrowserRecord] = {}
         self._recovery: dict[str, str] = {}  # recovery hash -> owner_id
+        self._links: dict[str, tuple[str, datetime]] = {}  # link hash -> (owner_id, expires_at)
 
     def get(self, browser_id: str) -> BrowserRecord | None:
         with self._lock:
@@ -101,6 +102,19 @@ class MemoryBrowserRepository:
             del self._recovery[old_hash]
             self._recovery[new_hash] = record.owner_id
             return revoked
+
+    def create_link(self, link_hash: str, owner_id: str, issued_by: str, expires_at: datetime) -> None:
+        with self._lock:
+            self._links[link_hash] = (owner_id, expires_at)
+
+    def use_link(self, link_hash: str, at: datetime, make: Callable[[str], BrowserRecord]) -> BrowserRecord:
+        with self._lock:
+            link = self._links.pop(link_hash, None)
+            if link is None or at >= link[1]:
+                raise KeyError("link code missing, used or expired")
+            record = make(link[0])
+            self._browsers[record.browser_id] = record
+            return record
 
 
 class MemorySessionRepository:

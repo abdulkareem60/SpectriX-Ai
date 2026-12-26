@@ -23,6 +23,7 @@ from .repositories.memory import (
     MemorySessionRepository,
     MemoryZoneRepository,
 )
+from .services.camera_stops import CameraStops
 from .services.evidence import EvidenceService
 from .services.incidents import IncidentService
 from .services.live import LiveHub
@@ -167,6 +168,13 @@ def _session_registry_for(backend: str, project_id: str, prefix: str, grace: int
 
 def get_session_registry(settings: Annotated[Settings, Depends(get_settings)]) -> SessionRegistry:
     return _session_registry_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix, settings.session_end_grace_seconds)
+
+
+_camera_stops = CameraStops()
+
+
+def get_camera_stops() -> CameraStops:
+    return _camera_stops
 
 
 def get_live_runner(settings: Annotated[Settings, Depends(get_settings)]) -> LiveRunner | None:

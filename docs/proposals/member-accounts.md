@@ -175,6 +175,12 @@ Old data, the relay and the GPU limits stay as they are.
 
 Each phase is a separate PR into `staging`, following `CONTRIBUTING.md`. The `contracts/` changes (events use the session token; incidents add `owner_browser_id` and `session_id`) need Hania's sign-off as the event-contract owner.
 
+## Addendum (2026-12-26): linking your own second device
+
+Found on staging: a phone that shares its camera is a separate browser profile, so a separate owner with its own LiveKit room, and its camera never reached the laptop dashboard.
+
+**Device link:** a device that already shows the owner's monitoring makes a one-time code (`POST /v1/browsers/links`, 10 minutes, hash only stored, 20 a day per owner). The other device enters it (`POST /v1/browsers/link`, signed by a NEW key) and that key joins the same owner: same room, session, incidents and snapshots. No other key stops working, and no recovery code moves. Without the code, another browser on the shared login still gets nothing. A linked device can be stopped on its own ("forget this browser"). A later recovery stops every key of the owner, linked ones included. UI: Settings, "Use this monitoring on another device" and "Join another device's monitoring". Tests: `backend/tests/test_device_link.py`.
+
 ## Decisions
 
 Approved (21 Dec 2026): keep the shared login; isolate each browser profile's monitoring data in the app; keep authorized database access to stored snapshots; keep old data, the relay and the GPU limits as they are.

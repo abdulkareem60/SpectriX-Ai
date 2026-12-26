@@ -15,6 +15,7 @@ from app.browsers import BrowserRegistry, ReplayGuard
 from app.config import Settings, get_settings
 from app.dependencies import (
     get_browser_registry,
+    get_camera_stops,
     get_document_store,
     get_evidence_repository,
     get_live_hub,
@@ -39,6 +40,7 @@ from app.repositories.memory import (
 from app.security import get_token_verifier
 from app.services.live import LiveHub
 from app.services.previews import PreviewStore
+from app.services.camera_stops import CameraStops
 from app.services.sessions import SessionRegistry
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
@@ -154,6 +156,8 @@ def app(settings: Settings, repo: MemoryIncidentRepository, zone_repo: MemoryZon
     app.dependency_overrides[get_browser_registry] = lambda: browsers
     app.dependency_overrides[get_replay_guard] = lambda: guard
     app.dependency_overrides[get_session_registry] = lambda: sessions
+    stops = CameraStops()
+    app.dependency_overrides[get_camera_stops] = lambda: stops
     app.dependency_overrides[get_live_runner] = lambda: runner
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_repository] = lambda: repo

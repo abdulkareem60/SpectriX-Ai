@@ -237,6 +237,30 @@ export async function restoreWithRecoveryCode(getToken: () => Promise<string>, c
   }
 }
 
+/**
+ * Makes this device share the monitoring of the device that showed `code` (a phone next to the laptop that watches
+ * it): a NEW key is made here and added to that owner. Nothing stops working on the other device. Whatever this device
+ * monitored before stays with its own recovery code.
+ */
+export async function linkThisBrowser(getToken: () => Promise<string>, code: string): Promise<void> {
+  const stored = await newKey();
+  const path = "/v1/browsers/link";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const proof = await sign(stored, "POST", pathOf(`${API_BASE_URL}${path}`), true);
+    const { status, body } = await post(path, await getToken(), proof, { public_key: stored.jwk, link_code: code.trim(), label: "Linked device" });
+    if (status === 200 && typeof body.browser_id === "string") {
+      await writeStored({ ...stored, browserId: body.browser_id, pendingCode: null });
+      loading = null;
+      setShownCode(null);
+      return;
+    }
+    if (attempt === 0 && correctClock(body)) continue;
+    if (status === 400 || status === 422) throw new BrowserKeyError("That device code isn’t valid or has expired. Make a new one on the other device.", body.error?.code);
+    if (status === 429) throw new BrowserKeyError("Too many tries. Wait a moment and try again.");
+    throw new BrowserKeyError(body.error?.message ?? "This device couldn’t be linked. Try again in a moment.", body.error?.code);
+  }
+}
+
 /** A short, readable form of this browser's ID for Settings (or null before it is set up). */
 export async function thisBrowserId(): Promise<string | null> {
   return (await readStored())?.browserId ?? null;

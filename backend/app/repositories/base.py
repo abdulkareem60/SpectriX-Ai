@@ -64,6 +64,15 @@ class BrowserRepository(Protocol):
         recovery code. Returns the revoked browser IDs. Raises KeyError if old_hash is no longer valid."""
         ...
 
+    def create_link(self, link_hash: str, owner_id: str, issued_by: str, expires_at: datetime) -> None:
+        """A device link code (hash only) for `owner_id`, made by browser `issued_by`."""
+        ...
+
+    def use_link(self, link_hash: str, at: datetime, make: Callable[[str], BrowserRecord]) -> BrowserRecord:
+        """Atomically: check the link is unused and not expired at `at`, store `make(owner_id)` and delete the link.
+        Raises KeyError if the link is missing, used or expired."""
+        ...
+
 
 @dataclass(frozen=True)
 class MonitoringSession:
