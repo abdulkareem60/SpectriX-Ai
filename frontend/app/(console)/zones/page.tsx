@@ -67,7 +67,7 @@ function Zones() {
       {others.length > 0 && (
         <section className="px-4 pb-6 sm:px-7 sm:pb-7" aria-label="Phone and laptop cameras">
           <h2 className="text-[17px] font-semibold leading-[21px]">Phone and laptop cameras</h2>
-          <p className="mt-1.5 text-xs text-ui-muted">Zones for cameras shared from the dashboard. Start monitoring with the camera shared to get a picture to draw on.</p>
+          <p className="mt-1.5 text-xs text-ui-muted">Zones for cameras started from the dashboard or a linked phone. Start monitoring that camera first: the picture to draw on comes from it.</p>
           <ul className="mt-3 flex flex-wrap gap-2.5">
             {others.map((c) => (
               <li key={c.id}>

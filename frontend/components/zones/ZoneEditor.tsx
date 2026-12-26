@@ -14,6 +14,7 @@ import { useZones } from "./useZones";
 import ZoneCanvas from "./ZoneCanvas";
 import { ApiError, saveZone, toApiError } from "@/lib/api";
 import type { CameraInfo } from "@/lib/cameras";
+import { liveCamera } from "@/lib/liveControl";
 import { MIN_POINTS, polygonProblem, zoneIdFrom } from "@/lib/polygon";
 import { clockPKT, dayPKT } from "@/lib/time";
 import { useDetectionStatus } from "@/lib/useDetectionStatus";
@@ -46,6 +47,8 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
   const { live, openHelp } = useConsoleData();
   const detection = useDetectionStatus(live, cameraId);
   const zones = useZones(cameraId);
+  // Phone and laptop cameras: their detection status lives on the dashboard, not in this page's detection feed.
+  const liveOnly = !!liveCamera(cameraId);
   const { state: stillState, refresh } = useCameraStill(cameraId);
   const still = stillState.phase === "ready" ? stillState.still : null;
 
@@ -340,7 +343,11 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                       testId="zone-no-image"
                       icon={<VideoOff size={32} strokeWidth={1.2} />}
                       title="No camera image available"
-                      body={`${camera.name} · ${camera.code} is offline. Reconnect the camera before creating or editing a boundary.`}
+                      body={
+                        liveOnly
+                          ? `Start monitoring ${camera.name} on its phone or on the dashboard. The picture to draw on arrives once people detection is running on it.`
+                          : `${camera.name} · ${camera.code} is offline. Reconnect the camera before creating or editing a boundary.`
+                      }
                       action={
                         <button type="button" onClick={() => void refresh()} className={quietButton}>
                           Retry connection
@@ -532,7 +539,7 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                         <span className="min-w-0">
                           <span className="block truncate text-[13px] font-medium leading-4">{z.name}</span>
                           <span className="mt-1 block text-xs leading-4 text-ui-muted">
-                            {!z.enabled ? "Alerts off" : applied ? "Being monitored" : detection.active ? "Applying…" : "Not monitored right now"}
+                            {!z.enabled ? "Alerts off" : applied ? "Being monitored" : detection.active ? "Applying…" : liveOnly ? "Applies while this camera is monitored · see the dashboard" : "Not monitored right now"}
                           </span>
                         </span>
                         <span className={`shrink-0 text-[11px] font-semibold ${z.enabled ? "text-ui-ok" : "text-ui-muted"}`}>{z.enabled ? "ACTIVE" : "OFF"}</span>

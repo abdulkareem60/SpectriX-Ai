@@ -12,6 +12,7 @@ import { LIVE_CAMERAS, liveCamera } from "@/lib/liveControl";
 import { CameraStation, clock, type Facing, useStation } from "@/lib/station";
 import { useNow } from "@/lib/time";
 import StatusChip from "./StatusChip";
+import { useSavedZones } from "./useSavedZones";
 
 const LINKED_KEY = "spectrix-camera-station"; // the browser ID this phone got when it was linked here
 const CODE_KEY = "spectrix-camera-code"; // a code from the link, kept across signing in
@@ -213,6 +214,8 @@ function Station({ getToken }: { getToken: () => Promise<string> }) {
   const on = station.on;
   const working = station.busy;
   const name = liveCamera(view.camera || camera)?.name ?? (view.camera || camera);
+  const saved = useSavedZones(on && view.camera ? [view.camera] : [])[view.camera];
+  const enabledZones = saved?.phase === "ready" ? saved.zones.filter((z) => z.enabled) : null;
   const label: CameraLabel =
     view.phase === "live"
       ? detectionLabel(view.detection, view.startingSince, now)
@@ -266,6 +269,13 @@ function Station({ getToken }: { getToken: () => Promise<string> }) {
             {view.endsAt ? ` · stops by ${clock(view.endsAt)}` : ""}
             {view.peopleInView !== null ? ` · ${view.peopleInView} in view` : ""}
           </p>
+          {enabledZones && (
+            <p className={`mt-1.5 text-[13px] leading-5 ${enabledZones.length ? "text-ui-muted" : "text-ui-warn"}`} data-testid="station-zone">
+              {enabledZones.length
+                ? `Restricted zone: ${enabledZones.map((z) => z.name).join(", ")}. Entries raise alerts on your dashboard.`
+                : "No restricted zone for this camera, so nobody is alerted for entering an area. Draw one on your dashboard."}
+            </p>
+          )}
           <button type="button" onClick={() => void station.stop()} className={`${quietButton} mt-4 w-full`} data-testid="station-stop">
             <Square size={14} /> Stop
           </button>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { type RemoteParticipant, type RemoteTrack, type RemoteVideoTrack, RoomEvent, Track, TrackEvent } from "livekit-client";
-import { Camera, Smartphone, Square } from "lucide-react";
+import { Camera, ChevronDown, MapPinned, Smartphone, Square } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import ConfirmDialog from "@/components/console/ConfirmDialog";
 import Select from "@/components/Select";
@@ -31,8 +31,10 @@ import { setLiveMonitored, setPeopleNow, usePeopleNow } from "@/lib/liveStatus";
 import { countPeople, type PeopleNow } from "@/lib/peopleCount";
 import { CameraStation, type Facing, newRoom, useStation, WORKER } from "@/lib/station";
 import { useNow } from "@/lib/time";
+import { type ZoneLine, zoneLine } from "@/lib/zoneState";
 import AddPhoneDialog from "./AddPhoneDialog";
 import StatusChip, { type Tone } from "./StatusChip";
+import { useSavedZones } from "./useSavedZones";
 
 /** Pictures wait this long on screen so their own boxes arrive first (measured in the Phase 0 trial). */
 const PLAYOUT_DELAY_S = 0.25;
@@ -78,10 +80,14 @@ export default function LiveMonitoring() {
   const [stopping, setStopping] = useState<Record<string, number>>({});
   const [lastStatusAt, setLastStatusAt] = useState(0);
   const [analysed, setAnalysed] = useState(0);
-  const [alerts, setAlerts] = useState<string[]>([]);
+  const [alerts, setAlerts] = useState<{ id: number; text: string }[]>([]);
+  const alertSeq = useRef(0);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  /** The local-camera form, folded away while other cameras are on so it never crowds them. */
+  const [localOpen, setLocalOpen] = useState(false);
+  const [aspects, setAspects] = useState<Record<string, number>>({});
   const [knownAtOpen, setKnownAtOpen] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<{ kind: "one"; tile: Tile } | { kind: "all" } | null>(null);
   const [camera, setCamera] = useState(LIVE_CAMERAS[0]?.id ?? "");
@@ -167,7 +173,8 @@ export default function LiveMonitoring() {
       } else if (topic === "alert") {
         const e = m.event as { camera_id: string; zone_id: string; track_id: number };
         const line = `${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${m.joined ? `Another entry on ${camName(e.camera_id)}. Added to the open incident.` : `Restricted zone entry on ${camName(e.camera_id)}. Saved to incidents.`}`;
-        setAlerts((a) => [line, ...a].slice(0, 5));
+        const id = ++alertSeq.current;
+        setAlerts((a) => [{ id, text: line }, ...a].slice(0, 5));
       }
     });
     (async () => {
@@ -215,6 +222,7 @@ export default function LiveMonitoring() {
     [],
   );
 
+  const savedZones = useSavedZones(tiles.map((t) => t.camera));
   if (!signedIn) return null;
 
   const own = deviceId();
@@ -238,6 +246,14 @@ export default function LiveMonitoring() {
     return detectionLabel(detectionFor(session?.state, analysingCam(t.camera)), session?.startingSince ?? null, now);
   };
   const labels = tiles.map(labelFor);
+  const zoneLines: ZoneLine[] = tiles.map((t, i) =>
+    zoneLine(
+      savedZones[t.camera],
+      labels[i].text === "Detecting people" && statuses[t.camera]?.zones_loaded !== false ? (statuses[t.camera]?.zones ?? []).map((z) => z.id) : null,
+      aspects[t.identity] ?? null,
+    ),
+  );
+  const zonesOn = zoneLines.filter((z) => z.on).length;
   const attention = labels.filter((l) => l.attention).length;
   const detecting = labels.filter((l) => l.text === "Detecting people").length;
   const summary: { tone: Tone; text: string } = !tiles.length
@@ -249,7 +265,7 @@ export default function LiveMonitoring() {
       : attention
       ? { tone: "warn", text: `${attention} camera${attention === 1 ? " needs" : "s need"} attention` }
       : detecting === tiles.length
-        ? { tone: "ok", text: `Monitoring ${detecting} camera${detecting === 1 ? "" : "s"}` }
+        ? { tone: "ok", text: `Detecting people · ${detecting} camera${detecting === 1 ? "" : "s"}` }
         : { tone: "busy", text: "Starting detection…" };
   const detectionOff = ["off", "failed", "busy", "limit"].includes(session?.state ?? "off");
   const arrived = addOpen ? (tiles.find((t) => !knownAtOpen.includes(t.identity) && deviceOf(t.identity) !== own)?.camera ?? null) : null;
@@ -305,8 +321,17 @@ export default function LiveMonitoring() {
           <h2 id="cameras-heading" className="text-[17px] font-semibold leading-[21px]">
             Cameras
           </h2>
-          <p className="mt-2" role="status" data-testid="live-summary">
-            <StatusChip tone={summary.tone}>{summary.text}</StatusChip>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1" role="status">
+            <span data-testid="live-summary">
+              <StatusChip tone={summary.tone}>{summary.text}</StatusChip>
+            </span>
+            {tiles.length > 0 && (
+              <span data-testid="zone-summary">
+                <StatusChip tone={zonesOn === tiles.length ? "ok" : "warn"}>
+                  {zonesOn === 0 ? "No zone alerts" : `Zone alerts on ${zonesOn} of ${tiles.length} camera${tiles.length === 1 ? "" : "s"}`}
+                </StatusChip>
+              </span>
+            )}
           </p>
           {link !== "connected" && link !== "connecting" && (
             <p className="mt-1.5 text-xs text-ui-warn" role="status">
@@ -357,9 +382,66 @@ export default function LiveMonitoring() {
         </p>
       )}
 
+      {alerts.length > 0 && (
+        <ul className="mt-4 space-y-1.5" aria-live="polite">
+          {alerts.map((a) => (
+            <li key={a.id} className="rounded-md border-l-2 border-ui-danger bg-ui-danger-bg px-3 py-2 text-xs text-ui-danger-text">
+              {a.text}{" "}
+              <Link href="/incidents" className="underline">
+                Open incidents
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {tiles.length ? (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {tiles.map((t, i) => (
+            <LiveTile
+              key={t.identity}
+              tile={t}
+              label={labels[i]}
+              ownDevice={deviceOf(t.identity) === own}
+              boxes={boxesRef}
+              status={statusRef}
+              showBoxes={labels[i].text === "Detecting people"}
+              zone={zoneLines[i]}
+              onAspect={(a) => setAspects((x) => (x[t.identity] === a ? x : { ...x, [t.identity]: a }))}
+              onFrame={() => sawFrame(t.identity)}
+              onStop={() => setConfirm({ kind: "one", tile: t })}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="mt-4 text-xs leading-5 text-ui-muted">
+          No camera is on. Start this device’s camera, or select Add a phone to use a phone as a camera.
+          <span className="sm:hidden">
+            {" "}
+            On a phone used only as a camera, open the{" "}
+            <Link href="/camera" className="underline">
+              camera screen
+            </Link>
+            .
+          </span>
+        </p>
+      )}
+
       {/* This device's own camera */}
-      <div className="mt-4 rounded-lg bg-ui-page p-3 sm:p-4">
-        <h3 className="text-[13px] font-semibold">This device’s camera</h3>
+      {tiles.length > 0 && !station.on && !station.busy && !localOpen ? (
+        <button type="button" onClick={() => setLocalOpen(true)} className={`${quietButton} mt-4 h-9 text-xs`} data-testid="open-local-camera">
+          <Camera size={14} /> Also use this device’s camera <ChevronDown size={14} />
+        </button>
+      ) : (
+      <div className="mt-4 rounded-lg bg-ui-page p-3 sm:p-4" data-testid="local-camera">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-[13px] font-semibold">This device’s camera{tiles.length > 0 && !station.on ? <span className="font-normal text-ui-muted"> · optional</span> : null}</h3>
+          {tiles.length > 0 && !station.on && !station.busy && (
+            <button type="button" onClick={() => setLocalOpen(false)} className="text-xs text-ui-muted underline">
+              Hide
+            </button>
+          )}
+        </div>
         {station.on ? (
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
             <span>
@@ -388,54 +470,19 @@ export default function LiveMonitoring() {
                 <Camera size={15} /> Start monitoring
               </button>
             </div>
-            <p className="mt-2 text-xs text-ui-muted" role={mine.phase === "error" ? "alert" : "status"}>
-              {mine.message || "Detection starts once this camera’s video is arriving, and runs only while a camera is on."}
-            </p>
+            {mine.phase === "error" && mine.message ? (
+              <p className="mt-2.5 rounded-md bg-ui-warn-bg px-3 py-2 text-xs leading-5 text-ui-warn" role="alert" data-testid="local-camera-error">
+                <strong>This device’s camera didn’t start.</strong> {mine.message}
+                {tiles.length > 0 && " Your other cameras aren’t affected."}
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-ui-muted" role="status">
+                {mine.message || "Detection starts once this camera’s video is arriving, and runs only while a camera is on."}
+              </p>
+            )}
           </>
         )}
       </div>
-
-      {alerts.length > 0 && (
-        <ul className="mt-4 space-y-1.5" aria-live="polite">
-          {alerts.map((a) => (
-            <li key={a} className="rounded-md border-l-2 border-ui-danger bg-ui-danger-bg px-3 py-2 text-xs text-ui-danger-text">
-              {a}{" "}
-              <Link href="/incidents" className="underline">
-                Open incidents
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {tiles.length ? (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {tiles.map((t, i) => (
-            <LiveTile
-              key={t.identity}
-              tile={t}
-              label={labels[i]}
-              ownDevice={deviceOf(t.identity) === own}
-              boxes={boxesRef}
-              status={statusRef}
-              showBoxes={labels[i].text === "Detecting people"}
-              onFrame={() => sawFrame(t.identity)}
-              onStop={() => setConfirm({ kind: "one", tile: t })}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="mt-4 text-xs leading-5 text-ui-muted">
-          No camera is on. Start this device’s camera, or select Add a phone to use a phone as a camera.
-          <span className="sm:hidden">
-            {" "}
-            On a phone used only as a camera, open the{" "}
-            <Link href="/camera" className="underline">
-              camera screen
-            </Link>
-            .
-          </span>
-        </p>
       )}
 
       <AddPhoneDialog open={addOpen} onClose={() => setAddOpen(false)} arrived={arrived ? camName(arrived) : null} />
@@ -474,6 +521,8 @@ function LiveTile({
   boxes,
   status,
   showBoxes,
+  zone,
+  onAspect,
   onFrame,
   onStop,
 }: {
@@ -483,6 +532,8 @@ function LiveTile({
   boxes: React.RefObject<Record<string, BoxFrame[]>>;
   status: React.RefObject<Record<string, CameraStatus>>;
   showBoxes: boolean;
+  zone: ZoneLine;
+  onAspect: (aspect: number) => void;
   onFrame: () => void;
   onStop: () => void;
 }) {
@@ -491,9 +542,11 @@ function LiveTile({
   const count = usePeopleNow().find((c) => c.camera === tile.camera);
   const showRef = useRef(showBoxes);
   const frameRef = useRef(onFrame);
+  const aspectRef = useRef(onAspect);
   useEffect(() => {
     showRef.current = showBoxes;
     frameRef.current = onFrame;
+    aspectRef.current = onAspect;
   });
 
   useEffect(() => {
@@ -554,11 +607,14 @@ function LiveTile({
       decoded = n;
     }, 1000);
     const ended = () => draw(null);
+    const sized = () => v.videoWidth && v.videoHeight && aspectRef.current(Math.round((v.videoWidth / v.videoHeight) * 100) / 100);
+    v.addEventListener("resize", sized);
     track.on(TrackEvent.Muted, ended);
     return () => {
       alive = false;
       if (id) rv.cancelVideoFrameCallback?.(id);
       clearInterval(poll);
+      v.removeEventListener("resize", sized);
       track.off(TrackEvent.Muted, ended);
       track.detach(v);
     };
@@ -588,6 +644,17 @@ function LiveTile({
             {count.inZone !== null && <span className={count.inZone ? "font-semibold text-ui-danger-text" : ""}> · {count.inZone} inside the zone</span>}
           </p>
         )}
+        <div className="mt-2 rounded-md bg-ui-panel px-2.5 py-2" data-testid="tile-zone">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <StatusChip tone={zone.tone}>{zone.text}</StatusChip>
+            {zone.action && (
+              <Link href={zone.action === "Open zones" ? "/zones" : `/zones?camera=${encodeURIComponent(tile.camera)}`} className="inline-flex h-9 items-center gap-1.5 rounded-md px-2 font-medium text-ui-accent hover:bg-ui-control" data-testid="tile-zone-link">
+                <MapPinned size={14} /> {zone.action}
+              </Link>
+            )}
+          </div>
+          {zone.detail && <p className="mt-1 text-ui-muted">{zone.detail}</p>}
+        </div>
         <button type="button" onClick={onStop} className={`${quietButton} mt-2 h-9 text-xs`}>
           <Square size={12} /> {ownDevice ? "Stop this camera" : "Stop this camera on its device"}
         </button>
