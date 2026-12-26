@@ -48,14 +48,20 @@ export default function CameraScreen() {
 
   // A code arrives in the address (#K7QPM3HXRT, from the QR code) or was kept while signing in.
   useEffect(() => {
-    const fromHash = normalise(window.location.hash.slice(1));
-    if (fromHash) {
-      writeStore("session", CODE_KEY, fromHash);
-      history.replaceState(null, "", window.location.pathname);
-    }
-    const kept = fromHash || readStore("session", CODE_KEY);
-    const t = setTimeout(() => setCode(kept), 0);
-    return () => clearTimeout(t);
+    const take = () => {
+      const fromHash = normalise(window.location.hash.slice(1));
+      if (fromHash) {
+        writeStore("session", CODE_KEY, fromHash);
+        history.replaceState(null, "", window.location.pathname);
+      }
+      setCode(fromHash || readStore("session", CODE_KEY));
+    };
+    const t = setTimeout(take, 0);
+    window.addEventListener("hashchange", take); // a new link opened while this page is already open
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("hashchange", take);
+    };
   }, []);
   useEffect(() => {
     if (auth.status !== "signed-in") return;
@@ -243,7 +249,11 @@ function Station({ getToken }: { getToken: () => Promise<string> }) {
 
       <div className="relative mt-3 overflow-hidden rounded-lg bg-black">
         <video ref={preview} playsInline autoPlay muted className="block aspect-[3/4] w-full object-cover" aria-label="What this phone’s camera sends" />
-        {!view.track && <p className="absolute inset-0 grid place-items-center px-6 text-center text-[13px] text-slate-300">The camera picture appears here after you allow the camera.</p>}
+        {!view.track && (
+          <p className="absolute inset-0 grid place-items-center px-6 text-center text-[13px] text-slate-300">
+            {view.phase === "stopped" || view.phase === "error" ? "Camera off." : "The camera picture appears here after you allow the camera."}
+          </p>
+        )}
         {on && view.phase === "live" && (
           <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs text-white">Seen on your dashboard as {name}</span>
         )}

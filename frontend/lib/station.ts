@@ -77,8 +77,23 @@ export function endsAtFrom(s: SessionState | null, now = Date.now()): number | n
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Waits until the camera gives a few pictures on this device. */
+type FrameStats = { totalFrames?: number };
+const cameraFrames = (track: LocalVideoTrack) => (track.mediaStreamTrack as MediaStreamTrack & { stats?: FrameStats }).stats?.totalFrames;
+
+/**
+ * Waits until the camera gives a few pictures on this device. Uses the camera track's own frame count where the
+ * browser has it (it counts also while the page is hidden), else frame callbacks on a video element.
+ */
 async function picturesArrive(track: LocalVideoTrack, timeoutMs = 6000): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  const first = cameraFrames(track);
+  if (typeof first === "number") {
+    while (Date.now() < until) {
+      await sleep(150);
+      if ((cameraFrames(track) ?? first) - first >= 3) return true;
+    }
+    return false;
+  }
   const v = document.createElement("video");
   v.muted = true;
   v.playsInline = true;
@@ -86,7 +101,6 @@ async function picturesArrive(track: LocalVideoTrack, timeoutMs = 6000): Promise
   try {
     await v.play().catch(() => undefined);
     const rv = v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
-    const until = Date.now() + timeoutMs;
     if (rv.requestVideoFrameCallback) {
       let frames = 0;
       const count = () => {
@@ -283,6 +297,7 @@ export class CameraStation {
       this.set({ message: "Detection wasn’t started because no video is getting through." });
       return;
     }
+    this.set({ detection: "starting", startingSince: Date.now() }); // shown at once, not after the answer
     try {
       this.apply((await startSession(token)) as StateWithStops);
     } catch (e) {

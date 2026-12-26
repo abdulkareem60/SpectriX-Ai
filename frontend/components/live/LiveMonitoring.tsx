@@ -225,9 +225,11 @@ export default function LiveMonitoring() {
       return now !== null && now - asked > STOP_TIMEOUT_MS
         ? { tone: "warn", text: "That device didn’t respond", detail: "It may be offline. Its camera stops when its page closes.", attention: true }
         : { tone: "busy", text: "Stopping…", detail: "", attention: false };
-    if (paused[t.identity])
-      return { tone: "warn", text: "Paused · camera screen is off", detail: "It resumes when that device’s screen is on with the page open.", attention: true };
-    if (!fresh(t)) return { tone: "warn", text: "No picture right now", detail: "Check the camera device and its internet.", attention: true };
+    // Pictures still arriving win: a desktop browser keeps sending from a hidden tab. Phones pause the camera instead.
+    if (!fresh(t))
+      return paused[t.identity]
+        ? { tone: "warn", text: "Paused · camera screen is off", detail: "It resumes when that device’s screen is on with the page open.", attention: true }
+        : { tone: "warn", text: "No picture right now", detail: "Check the camera device and its internet.", attention: true };
     const s = statuses[t.camera];
     const analysing = workerSeen && !!s?.live && s.seconds_since_analysed < 3;
     return detectionLabel(detectionFor(session?.state, analysing), session?.startingSince ?? null, now);
@@ -239,7 +241,9 @@ export default function LiveMonitoring() {
     ? station.busy
       ? { tone: "busy", text: "Starting a camera…" }
       : { tone: "off", text: "Not monitoring" }
-    : attention
+    : labels.some((l) => l.text === "Stopping…")
+      ? { tone: "busy", text: "Stopping…" }
+      : attention
       ? { tone: "warn", text: `${attention} camera${attention === 1 ? " needs" : "s need"} attention` }
       : detecting === tiles.length
         ? { tone: "ok", text: `Monitoring ${detecting} camera${detecting === 1 ? "" : "s"}` }
@@ -439,7 +443,9 @@ export default function LiveMonitoring() {
             ? "Stop all cameras?"
             : confirm && deviceOf(confirm.tile.identity) === own
               ? `Stop ${camName(confirm.tile.camera)} on this device?`
-              : `Stop ${confirm?.kind === "one" ? camName(confirm.tile.camera) : ""} on the other device?`
+              : confirm?.kind === "one"
+                ? `Stop ${camName(confirm.tile.camera)} on the other device?`
+                : "Stop camera?"
         }
         body={
           confirm?.kind === "all"
