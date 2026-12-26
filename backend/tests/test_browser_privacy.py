@@ -269,7 +269,7 @@ def test_live_monitoring_is_private_to_the_starting_browser(client, runner) -> N
     assert session["owner"] == client.owner["a"] and session["room"] == room_for(client.owner["a"])
 
     # B sees only that no GPU is free: not the session, its id or its text.
-    assert client.post("/v1/live/state", headers=B).json() == {"state": "busy", "text": "No GPU is free right now. Try again later."}
+    assert client.post("/v1/live/state", headers=B).json() == {"state": "busy", "text": "No GPU is free right now. Try again later.", "stops": {}}
     assert client.post("/v1/live/start", headers=B).json()["state"] == "busy"
     assert runner.session["owner"] == client.owner["a"], "B did not replace A's session"
     # B cannot stop A's session.

@@ -108,3 +108,41 @@ def test_registry_rejects_expired_codes_and_existing_keys() -> None:
     with pytest.raises(ApiError) as e:
         reg.link(existing, code, "phone")  # a key with data of its own is never moved by a link
     assert e.value.code == "browser_already_set_up"
+
+
+# ---------------------------------------------------------------- stopping a linked camera from the console
+def test_console_can_ask_its_linked_phone_to_stop_and_the_phone_sees_it(client, runner) -> None:
+    phone, _ = link(client, new_code(client))
+    before = signed(client, phone, "POST", "/v1/live/state", json={}).json()["stops"]
+    r = client.post("/v1/live/cameras/stop", json={"camera": "cam-2"}, headers=LAPTOP)
+    assert r.status_code == 200 and r.json()["stops"] == {"cam-2": 1}
+    after = signed(client, phone, "POST", "/v1/live/state", json={}).json()["stops"]
+    assert before == {} and after == {"cam-2": 1}
+
+
+def test_stopping_every_camera_also_ends_the_detection_session(client, runner) -> None:
+    client.post("/v1/live/start", json={}, headers=LAPTOP)
+    assert runner.session is not None
+    r = client.post("/v1/live/cameras/stop", json={}, headers=LAPTOP).json()
+    assert r["state"] == "off" and r["stops"] == {"*": 1} and runner.session is None
+
+
+def test_another_browser_cannot_stop_or_see_these_cameras(client, runner) -> None:
+    client.post("/v1/live/cameras/stop", json={"camera": "cam-2"}, headers=LAPTOP)
+    assert client.post("/v1/live/state", json={}, headers=OTHER).json()["stops"] == {}
+    client.post("/v1/live/cameras/stop", json={}, headers=OTHER)  # its own (empty) monitoring only
+    assert client.post("/v1/live/state", json={}, headers=LAPTOP).json()["stops"] == {"cam-2": 1}
+    assert client.post("/v1/live/cameras/stop", json={"camera": "cam-2"}, headers={"Authorization": "Bearer supervisor-token"}).status_code == 401
+    assert client.post("/v1/live/cameras/stop", json={"camera": "Bad Camera"}, headers=LAPTOP).status_code == 422
+
+
+def test_a_refused_start_leaves_no_session_behind(client, runner, sessions) -> None:
+    from app.errors import ApiError as Refused
+
+    def refuse(path, body=None):
+        raise Refused(409, "live_refused", "No camera.")
+
+    runner.call = refuse
+    assert client.post("/v1/live/start", json={}, headers=LAPTOP).status_code == 409
+    owner = client.owner["laptop"]
+    assert all(s.owner_id != owner or s.ended_at is not None for s in sessions._repo._items.values())

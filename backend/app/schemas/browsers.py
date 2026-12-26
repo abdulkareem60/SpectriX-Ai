@@ -41,6 +41,12 @@ class BrowserInfo(BaseModel):
     label: str
 
 
+class CameraStop(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    camera: Annotated[str, StringConstraints(pattern=r"^([a-z0-9][a-z0-9_-]{0,63})?$")] = ""  # empty: every camera
+
+
 class LiveJoin(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
