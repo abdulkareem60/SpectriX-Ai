@@ -30,9 +30,13 @@ function frameMetadataWorker(): Worker | undefined {
   }
 }
 
-export function newRoom(): Room {
+/**
+ * `adaptive`: LiveKit pauses video for elements that are not on screen. The dashboard turns it off, so a camera below
+ * the fold still counts as delivering pictures and is not reported as "No picture".
+ */
+export function newRoom(adaptive = true): Room {
   const worker = frameMetadataWorker();
-  return new Room({ adaptiveStream: true, dynacast: true, ...(worker ? { frameMetadata: { worker } } : {}) });
+  return new Room({ adaptiveStream: adaptive, dynacast: true, ...(worker ? { frameMetadata: { worker } } : {}) });
 }
 
 export type Facing = "user" | "environment";

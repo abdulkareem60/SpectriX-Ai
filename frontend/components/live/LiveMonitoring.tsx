@@ -123,7 +123,7 @@ export default function LiveMonitoring() {
   // ---------------------------------------------------------------- watching: every camera in this browser's room
   useEffect(() => {
     if (!signedIn) return;
-    const room = newRoom();
+    const room = newRoom(false);
     let closed = false;
     const add = (track: RemoteTrack, who: RemoteParticipant) => {
       const cam = cameraOf(who.identity);
@@ -218,7 +218,12 @@ export default function LiveMonitoring() {
   if (!signedIn) return null;
 
   const own = deviceId();
-  const fresh = (t: Tile) => (now ?? 0) - Math.max(seen[t.identity] ?? 0, t.since) < NO_PICTURE_MS;
+  const analysingCam = (cam: string) => {
+    const s = statuses[cam];
+    return workerSeen && !!s?.live && s.seconds_since_analysed < 3;
+  };
+  // Pictures are arriving if this page decoded one lately, or the detector analysed this camera just now.
+  const fresh = (t: Tile) => analysingCam(t.camera) || (now ?? 0) - Math.max(seen[t.identity] ?? 0, t.since) < NO_PICTURE_MS;
   const labelFor = (t: Tile): CameraLabel => {
     const asked = stopping[t.identity];
     if (asked)
@@ -230,9 +235,7 @@ export default function LiveMonitoring() {
       return paused[t.identity]
         ? { tone: "warn", text: "Paused · camera screen is off", detail: "It resumes when that device’s screen is on with the page open.", attention: true }
         : { tone: "warn", text: "No picture right now", detail: "Check the camera device and its internet.", attention: true };
-    const s = statuses[t.camera];
-    const analysing = workerSeen && !!s?.live && s.seconds_since_analysed < 3;
-    return detectionLabel(detectionFor(session?.state, analysing), session?.startingSince ?? null, now);
+    return detectionLabel(detectionFor(session?.state, analysingCam(t.camera)), session?.startingSince ?? null, now);
   };
   const labels = tiles.map(labelFor);
   const attention = labels.filter((l) => l.attention).length;
@@ -542,15 +545,20 @@ function LiveTile({
       draw(ts ? boxesFor(list, ts).people : (list[list.length - 1]?.p ?? null));
       id = rv.requestVideoFrameCallback?.(onVideoFrame) ?? 0;
     };
-    let poll = 0;
     if (rv.requestVideoFrameCallback) id = rv.requestVideoFrameCallback(onVideoFrame);
-    else poll = window.setInterval(() => v.videoWidth && !v.paused && frameRef.current(), 1000);
+    // Frame callbacks stop for a video that is not on screen; the decoded-frame count does not.
+    let decoded = 0;
+    const poll = window.setInterval(() => {
+      const n = v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+      if (n > decoded) frameRef.current();
+      decoded = n;
+    }, 1000);
     const ended = () => draw(null);
     track.on(TrackEvent.Muted, ended);
     return () => {
       alive = false;
       if (id) rv.cancelVideoFrameCallback?.(id);
-      if (poll) clearInterval(poll);
+      clearInterval(poll);
       track.off(TrackEvent.Muted, ended);
       track.detach(v);
     };
