@@ -30,6 +30,11 @@ function signInMessage(err: unknown): string {
   return "We couldn’t sign you in. Try again in a moment.";
 }
 
+/** Where to go after signing in: the phone camera screen when it sent people here, otherwise the dashboard. */
+function nextPage(): string {
+  return new URLSearchParams(window.location.search).get("next") === "/camera" ? "/camera" : "/dashboard";
+}
+
 export default function LoginPage() {
   const { state, signIn, signOut } = useAuth();
   const router = useRouter();
@@ -48,7 +53,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signIn(email.trim(), password);
-      router.push("/dashboard");
+      router.push(nextPage());
     } catch (err) {
       setError(signInMessage(err));
     } finally {

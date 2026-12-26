@@ -65,6 +65,8 @@ export interface SessionState {
   state: LiveState;
   text: string;
   id?: string;
+  /** How often each camera of this monitoring was asked to stop ("*": all of them). See lib/station.ts. */
+  stops?: Record<string, number>;
 }
 
 export interface JoinPass {
@@ -97,6 +99,8 @@ async function call<T>(path: string, token: string, body: unknown = {}): Promise
 export const getSession = (token: string) => call<SessionState>("state", token);
 export const startSession = (token: string) => call<SessionState>("start", token);
 export const stopSession = (token: string) => call<SessionState>("stop", token);
+/** Asks the device sending `camera` (every camera when "") to stop; stopping every camera also stops detection. */
+export const stopCameras = (token: string, camera = "") => call<SessionState>("cameras/stop", token, { camera });
 /** A pass to watch this browser's room (no camera) or to send this device's camera as the given dashboard camera. */
 export const joinRoom = (token: string, camera?: string) => call<JoinPass>("join", token, { device: deviceId(), camera: camera ?? "" });
 
