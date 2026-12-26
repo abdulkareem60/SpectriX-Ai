@@ -31,7 +31,7 @@ export default function IncidentsPage() {
   const [dialog, setDialog] = useState<"filters" | null>(null);
   const [reviewing, setReviewing] = useState<Incident | null>(null);
   const [cameras, setCameras] = useState<string[]>(PREVIEW_CAMERA_ID ? [PREVIEW_CAMERA_ID] : []);
-  const { unhandled, newCount, openHelp } = useConsoleData();
+  const { unhandled, newCount } = useConsoleData();
   const search = useRef<HTMLInputElement>(null);
   const now = useNow();
   const { state, reload, loadMore, loadingMore, applyUpdate } = useIncidents({
@@ -114,7 +114,7 @@ export default function IncidentsPage() {
 
   return (
     <div className="flex min-h-full flex-col p-4 pb-6 sm:p-7">
-      <PageHeader title="Incidents" subtitle="Find events across your site and keep every response accounted for.">
+      <PageHeader title="Incidents">
         <div className="flex flex-wrap items-center gap-3 max-md:w-full">
           {newCount && newCount !== "0" && (
             <p className="flex h-11 items-center gap-2.5 rounded-md bg-ui-danger-bg px-3.5 text-[13px] font-medium text-ui-danger-text max-md:w-full" data-testid="new-incidents-strip">
@@ -122,9 +122,6 @@ export default function IncidentsPage() {
               {newCount} new {newCount === "1" ? "incident needs" : "incidents need"} review
             </p>
           )}
-          <button type="button" onClick={openHelp} className={`${quietButton} max-md:hidden`}>
-            <span aria-hidden>?</span> Help &amp; shortcuts
-          </button>
         </div>
       </PageHeader>
 
@@ -144,7 +141,7 @@ export default function IncidentsPage() {
           All incidents
         </button>
         <p className="text-xs text-ui-muted max-md:order-last max-md:w-full">
-          {outdated ? "New incidents are available" : state.phase === "ready" ? "Live updates paused while you review" : "Updates are paused"}
+          {outdated ? "New incidents are available" : "Updates paused"}
           <button type="button" onClick={() => void reload()} className="relative ml-2.5 font-medium text-ui-accent underline-offset-4 after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline">
             Refresh
           </button>
@@ -362,7 +359,7 @@ export default function IncidentsPage() {
       </div>
 
       <div className="mt-6 flex flex-wrap justify-between gap-x-8 gap-y-2 text-xs text-ui-muted">
-        <p>{state.phase === "ready" && items.length > 0 && !state.nextCursor && "End of incident history · All times UTC+05:00"}</p>
+        <p>{state.phase === "ready" && items.length > 0 && !state.nextCursor && "End of list"}</p>
         <p className="hidden gap-x-4 xl:flex" aria-hidden>
           <span>/ Search</span>
           <span>F Filters</span>

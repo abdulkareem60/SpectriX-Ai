@@ -178,7 +178,7 @@ function Reports() {
 
   return (
     <div className="p-4 pb-6 max-md:pb-0 sm:p-7">
-      <PageHeader title="Reports" subtitle="Create a fixed record of restricted-zone incidents for a period. Times in UTC+05:00." />
+      <PageHeader title="Reports" subtitle="All times UTC+05:00" />
 
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[440px_minmax(0,1fr)]">
         <section className={`${card} p-4 sm:p-5`} aria-labelledby="new-report">

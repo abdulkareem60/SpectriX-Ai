@@ -149,6 +149,12 @@ body {
   color-scheme: dark; /* scrollbars, selects and other browser-drawn parts */
 }
 
+/* Thin scrollbars in the theme's colours: the page area is the only one that normally scrolls. */
+.console * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-control-hover) transparent;
+}
+
 .console :focus-visible {
   outline-color: var(--ui-accent);
 }

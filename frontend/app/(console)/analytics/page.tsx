@@ -90,7 +90,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <PageHeader title="Analytics" subtitle="Patterns in restricted-zone incidents · times in UTC+05:00">
+      <PageHeader title="Analytics" subtitle="All times UTC+05:00">
         <div className="flex items-center gap-3 max-md:hidden">
           <Segmented label="Period" choices={PERIODS} value={key} onChange={choosePeriod} />
           <FilterButton onClick={() => setDialog("filter")} count={filterCount} />

@@ -6,7 +6,7 @@ import { checkHealth } from "@/lib/api";
 const POLL_MS = 15_000;
 
 /** Whether the SpectriX Ai service answers. Cameras report their own state on their tiles. */
-export default function SystemStatus() {
+export default function SystemStatus({ compact = false }: { compact?: boolean }) {
   const [ok, setOk] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -26,9 +26,11 @@ export default function SystemStatus() {
   }, []);
 
   return (
-    <span role="status" data-testid="system-status" className={`inline-flex items-center gap-2 whitespace-nowrap text-xs ${ok === false ? "text-ui-danger" : "text-ui-muted"}`}>
-      <span className={`size-1.5 shrink-0 rounded-full ${ok ? "bg-ui-ok" : ok === false ? "bg-ui-danger" : "bg-ui-dim"}`} />
-      {ok ? "System operational" : ok === false ? "Service unavailable · reconnecting" : "Checking status…"}
+    <span role="status" data-testid="system-status" title={ok ? "System operational" : undefined} className={`inline-flex items-center gap-2 whitespace-nowrap text-xs ${ok === false ? "shrink-0 text-ui-danger" : "min-w-0 text-ui-muted"}`}>
+      <span className={`size-2 shrink-0 rounded-full md:size-1.5 ${ok ? "bg-ui-ok" : ok === false ? "bg-ui-danger" : "bg-ui-dim"}`} />
+      <span className={ok === false ? "" : `truncate ${compact ? "max-md:sr-only" : ""}`}>
+        {ok ? "System operational" : ok === false ? (compact ? <><span className="md:hidden" aria-hidden>Offline</span><span className="max-md:sr-only">Service unavailable · reconnecting</span></> : "Service unavailable · reconnecting") : "Checking status…"}
+      </span>
     </span>
   );
 }

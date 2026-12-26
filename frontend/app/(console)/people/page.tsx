@@ -14,7 +14,7 @@ export default function PeoplePage() {
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <PageHeader title="Registered people" subtitle="People who agreed to check in with a card. A check-in never cancels an alert." />
+      <PageHeader title="Registered people" />
       {allowed ? (
         <PeopleManager />
       ) : (

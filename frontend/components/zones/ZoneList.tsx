@@ -28,7 +28,7 @@ export default function ZoneList({ camera, canEdit, role }: { camera: CameraInfo
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <PageHeader title="Zones" subtitle="Choose a camera to inspect or manage its restricted boundaries.">
+      <PageHeader title="Zones">
         <p className="flex items-center gap-2 text-xs text-ui-muted sm:h-9">
           {canEdit ? <PenLine size={16} strokeWidth={1.7} /> : <Eye size={16} strokeWidth={1.7} />}
           <span>
@@ -42,7 +42,7 @@ export default function ZoneList({ camera, canEdit, role }: { camera: CameraInfo
         <span role="status">
           {zones.phase === "ready" ? `${active.length} active ${active.length === 1 ? "zone" : "zones"}` : zones.phase === "loading" ? "Loading zones…" : "Zones unavailable"}
         </span>
-        <span>{offline ? "1 camera offline · Saved boundaries are protected" : "Saved boundaries are protected"}</span>
+        {offline && <span className="text-ui-warn">1 camera offline</span>}
       </div>
 
       {zones.phase === "error" ? (
@@ -82,7 +82,6 @@ export default function ZoneList({ camera, canEdit, role }: { camera: CameraInfo
           />
         ))}
       </ul>
-      <p className="mt-6 text-xs leading-5 text-ui-muted">Zones are editable by supervisors and admins. Operators can view saved boundaries from their camera feed.</p>
     </div>
   );
 }

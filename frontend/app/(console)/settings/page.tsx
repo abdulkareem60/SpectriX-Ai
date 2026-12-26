@@ -24,7 +24,7 @@ export default function SettingsPage() {
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <PageHeader title="Settings" subtitle="Your workspace on this device." />
+      <PageHeader title="Settings" />
 
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-2 xl:max-w-[1040px]">
         <section className={card}>

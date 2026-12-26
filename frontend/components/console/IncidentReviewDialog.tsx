@@ -103,8 +103,13 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ui-muted">
             Detection confidence {Math.round(incident.detection_score * 100)}%
-            <br />
-            <ReviewOutcomeLabel outcome={incident.review_outcome} />
+            {/* "Unreviewed" says nothing the status badge does not, and read "Awaiting review" beside "Acknowledged". */}
+            {incident.review_outcome !== "unreviewed" && (
+              <>
+                <br />
+                <ReviewOutcomeLabel outcome={incident.review_outcome} />
+              </>
+            )}
           </p>
         </div>
 

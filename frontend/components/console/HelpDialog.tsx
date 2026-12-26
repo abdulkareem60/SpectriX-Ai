@@ -21,6 +21,15 @@ const ZONE_KEYS: [string, string][] = [
   ["Ctrl Z", "Undo"],
 ];
 
+/** What the label on a camera picture means. */
+const CAMERA_STATES: [string, string, string][] = [
+  ["Live", "text-ui-ok", "Real-time video"],
+  ["Preview", "text-ui-accent", "A new picture every second"],
+  ["Stale", "text-ui-warn", "The picture stopped updating"],
+  ["Offline", "text-ui-danger", "No connection to the camera"],
+  ["Recorded", "text-ui-muted", "Saved footage, never monitored"],
+];
+
 export default function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const enabled = useShortcutsEnabled();
   return (
@@ -30,6 +39,15 @@ export default function HelpDialog({ open, onClose }: { open: boolean; onClose: 
         <h2 className="pr-14 text-[21px] font-semibold leading-[30px]">Help &amp; shortcuts</h2>
         <Keys title="On the Incidents page" keys={KEYS} />
         <Keys title="In the zone editor" keys={ZONE_KEYS} />
+        <h3 className="mt-4 text-xs font-semibold text-ui-muted">Camera labels</h3>
+        <dl className="mt-2 grid grid-cols-[84px_1fr] gap-y-2 text-xs">
+          {CAMERA_STATES.map(([label, tone, what]) => (
+            <div key={label} className="contents">
+              <dt className={`text-[11px] font-semibold uppercase ${tone}`}>{label}</dt>
+              <dd>{what}</dd>
+            </div>
+          ))}
+        </dl>
         <button
           type="button"
           role="switch"

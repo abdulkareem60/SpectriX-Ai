@@ -15,7 +15,7 @@ import ZoneCanvas from "./ZoneCanvas";
 import { ApiError, saveZone, toApiError } from "@/lib/api";
 import type { CameraInfo } from "@/lib/cameras";
 import { MIN_POINTS, polygonProblem, zoneIdFrom } from "@/lib/polygon";
-import { clockPKT, dayPKT } from "@/lib/time";
+import { clockPKT } from "@/lib/time";
 import { useDetectionStatus } from "@/lib/useDetectionStatus";
 import type { Zone, ZonePoint } from "@/types/zone";
 
@@ -259,21 +259,14 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
 
   return (
     <div className="p-4 pb-6 sm:p-7">
-      <p className="text-xs text-ui-muted max-xl:hidden">
-        Workspace / <Link href="/zones" className="hover:text-ui-text">Zones</Link> / {camera.name}
-      </p>
-      <Link href="/zones" className="-ml-2 -mt-2 inline-flex h-11 items-center gap-1 rounded-md px-2 text-[13px] font-medium hover:text-ui-accent xl:hidden">
+      <Link href="/zones" className="-ml-2 -mt-2 inline-flex h-11 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-ui-muted hover:text-ui-text">
         <ChevronLeft size={16} strokeWidth={1.7} /> Zones
       </Link>
-      <div className="mt-1 flex items-start justify-between gap-4 xl:mt-3">
+      <div className="mt-1 flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="truncate text-[26px] font-semibold leading-[34px] sm:text-[28px]">
-            <span className="max-xl:hidden">Zone editor</span>
-            <span className="xl:hidden">{camera.name}</span>
-          </h1>
-          <p className="mt-1.5 text-[13px] leading-5 text-ui-muted">
-            <span className="max-xl:hidden">Define where restricted entry detection applies.</span>
-            <span className="xl:hidden">{camera.code} · {camera.area} · Frozen reference</span>
+          <h1 className="truncate text-[22px] font-semibold leading-8 sm:text-[26px]">{camera.name}</h1>
+          <p className="mt-1 text-xs leading-5 text-ui-muted">
+            {camera.code} · {camera.area}
           </p>
         </div>
         <Link href="/zones" className={`${quietButton} shrink-0`}>
@@ -282,17 +275,11 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
         </Link>
       </div>
 
-      <form onSubmit={save} className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start" data-testid="zone-form" aria-label="Zone editor">
+      <form onSubmit={save} className="mt-5 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start" data-testid="zone-form" aria-label="Zone editor">
         <div className="min-w-0">
-          <section aria-label="Camera picture" className="overflow-hidden rounded-[10px] border border-ui-line bg-ui-side">
-            <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-3 px-[15px] py-2 xl:min-h-[82px] xl:px-[19px]">
-              <div className="max-xl:hidden">
-                <h2 className="text-[17px] font-semibold leading-[21px]">{camera.name}</h2>
-                <p className="mt-[7px] text-xs leading-[15px] text-ui-muted">
-                  {camera.code} · {camera.area}
-                </p>
-              </div>
-              <p className="text-xs font-semibold text-ui-accent xl:hidden">{editing ? (draft?.drawing ? "DRAW BOUNDARY" : "EDIT POINTS") : mode === "preview" ? "PREVIEW" : "SAVED BOUNDARY"}</p>
+          <section aria-label="Camera picture" className="max-w-[max(22rem,calc((100dvh-19rem)*1.78))] overflow-hidden rounded-[10px] border border-ui-line bg-ui-side">
+            <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 px-[15px] py-2">
+              <p className="text-xs font-semibold text-ui-accent">{editing ? (draft?.drawing ? "DRAW BOUNDARY" : "EDIT POINTS") : mode === "preview" ? "PREVIEW" : "SAVED BOUNDARY"}</p>
               <div className="flex items-center gap-2">
                 <p className="flex h-9 items-center rounded-md bg-ui-panel px-3.5 text-xs font-medium tabular-nums text-ui-accent" role="status">
                   {still ? `Frame locked · ${clockPKT(still.capturedAt)}` : stillState.phase === "loading" ? "Loading image…" : "No frame received"}
@@ -304,10 +291,6 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                 )}
               </div>
             </div>
-            <p className="flex h-9 items-center justify-between gap-4 bg-ui-page px-[15px] text-xs font-medium uppercase">
-              <span className="truncate">{camera.code} / {camera.name}</span>
-              {still && <span className="shrink-0 font-normal text-ui-muted max-sm:hidden">Frozen reference · {dayPKT(still.capturedAt)}</span>}
-            </p>
             <div className="relative">
               <ZoneCanvas
                 image={still?.url ?? null}
@@ -351,18 +334,12 @@ export default function ZoneEditor({ camera, canEdit }: { camera: CameraInfo; ca
                 </div>
               )}
             </div>
-            <p className="bg-ui-page px-[15px] py-2 text-[11px] leading-[14px] text-ui-muted">
-              {!still ? (
-                "No reference frame. Editing stays disabled until this camera reconnects."
-              ) : still.ageSeconds > OLD_STILL_SECONDS ? (
-                <span className="text-ui-warn">This image is old. Check that the camera has not moved before you save.</span>
-              ) : (
-                `${still.width} × ${still.height} px · Original aspect ratio`
-              )}
-            </p>
-            {still && <p className="px-[19px] py-4 text-xs leading-[18px] text-ui-muted max-xl:hidden">Frozen for precision. Live monitoring continues in the dashboard.</p>}
+            {(!still || still.ageSeconds > OLD_STILL_SECONDS) && (
+              <p className={`bg-ui-page px-[15px] py-2 text-[11px] leading-[14px] ${still ? "text-ui-warn" : "text-ui-muted"}`} role={still ? "alert" : undefined}>
+                {!still ? "No reference frame. Editing stays disabled until this camera reconnects." : "This image is old. Check that the camera has not moved before you save."}
+              </p>
+            )}
           </section>
-          <p className="mt-5 text-xs leading-[18px] text-ui-muted max-xl:hidden">Points stay attached to this camera, at every zoom level.</p>
         </div>
 
         <div className="min-w-0 space-y-5">

@@ -357,6 +357,14 @@ export default function LiveCameraTile({ live, showPeople = true, showZones = tr
     if (signedIn && feedState) onState?.(feedState); // otherwise the camera preview reports its own state
   }, [signedIn, feedState, onState]);
 
+  // While the sign-in is still being checked, the tile says "Connecting" instead of flashing "Signed out".
+  if (auth.status === "loading") {
+    return (
+      <FeedCard {...view} onExpand={undefined} badge={{ text: "Connecting", tone: "muted" }} meta="Connecting…">
+        <FeedMessage icon={<Loader size={24} strokeWidth={1.4} className="animate-spin" />} title="Connecting…" />
+      </FeedCard>
+    );
+  }
   if (!signedIn) {
     return (
       <FeedCard {...view} onExpand={undefined} badge={{ text: "Signed out", tone: "muted" }} meta="Sign in to connect">

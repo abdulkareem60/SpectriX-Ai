@@ -261,7 +261,7 @@ export default function LiveMonitoring() {
           ))}
         </div>
       ) : (
-        <p className="mt-4 text-xs text-ui-muted">No phone or laptop camera is connected. Use “Share this device’s camera” on the device that should watch the area.</p>
+        <p className="mt-4 text-xs text-ui-muted">No phone or laptop camera connected.</p>
       )}
     </section>
   );

@@ -54,7 +54,7 @@ export default function FeedCard({ mediaRef, camera, ...p }: FeedCardProps) {
       aria-label={`${camera.name}: ${p.badge.text}`}
       data-testid={p.testId}
       data-state={p.dataState}
-      className={`group ${p.expanded ? "" : `flex flex-col overflow-hidden rounded-[10px] border bg-ui-panel ${border}`}`}
+      className={`group ${p.expanded ? "w-full max-w-[max(22rem,calc((100dvh-19rem)*1.6))]" : `flex flex-col overflow-hidden rounded-[10px] border bg-ui-panel ${border}`}`}
     >
       <div
         ref={mediaRef}
@@ -97,7 +97,7 @@ export default function FeedCard({ mediaRef, camera, ...p }: FeedCardProps) {
           )}
           {p.action && !p.expanded && <div className="absolute bottom-3 right-3 z-10">{p.action}</div>}
           {p.notice && (
-            <div className={`absolute inset-x-3 z-10 flex justify-center ${p.expanded ? "bottom-14" : "bottom-6"}`}>
+            <div className={`absolute inset-x-3 z-10 flex justify-center ${p.expanded || p.action ? "bottom-14" : "bottom-6"}`}>
               <div className="max-w-full rounded-[5px] bg-ui-warn-bg px-3 py-2 text-center text-xs font-medium leading-4 text-ui-warn">{p.notice}</div>
             </div>
           )}

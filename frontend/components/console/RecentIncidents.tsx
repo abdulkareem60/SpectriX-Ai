@@ -30,7 +30,6 @@ export default function RecentIncidents({ state, onReview, onRetry }: Props) {
     <section aria-label="Recent incidents" className="flex min-h-[340px] flex-col rounded-xl border border-ui-line bg-ui-side px-[15px] pb-[17px] pt-5">
       <div className="px-1">
         <h2 className="text-[17px] font-semibold leading-[21px]">Recent incidents</h2>
-        <p className="mt-[7px] text-xs leading-4 text-ui-muted">Latest · all cameras</p>
       </div>
       <NewIncidentsBanner />
 
@@ -68,11 +67,10 @@ function NewIncidentsBanner() {
   return (
     <div
       data-testid="kpi-new-incidents"
-      className={`mt-[19px] flex h-[42px] items-center gap-[9px] rounded-md px-3 text-xs font-semibold ${hasNew ? "bg-ui-danger-bg text-ui-danger-text" : "bg-ui-panel text-ui-muted"}`}
+      className={`mt-4 flex h-[42px] items-center gap-[9px] rounded-md px-3 text-xs font-semibold ${hasNew ? "bg-ui-danger-bg text-ui-danger-text" : "bg-ui-panel text-ui-muted"}`}
     >
       <span className={`size-1.5 shrink-0 rounded-full ${hasNew ? "bg-ui-danger" : "bg-ui-dim"}`} />
       {hasNew ? `${newCount} new ${newCount === "1" ? "incident" : "incidents"}` : newCount === null ? "Loading…" : "No new incidents"}
-      {hasNew && <span className="ml-auto text-xs font-normal">Review below</span>}
     </div>
   );
 }

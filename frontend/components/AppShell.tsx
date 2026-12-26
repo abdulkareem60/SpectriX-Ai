@@ -21,13 +21,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ConsoleDataProvider onHelp={openHelp}>
       {/* Tablet: header across the top with the icon rail below it. Desktop: full-height sidebar beside the header. */}
-      <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-ui-page text-ui-text md:grid-cols-[72px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)]">
+      {/* Phones: one explicit minmax(0,1fr) column. An implicit `auto` column grows to the widest header or nav
+          content (a long status message), which pushed the whole page wider than the screen. */}
+      <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-ui-page text-ui-text md:grid-cols-[72px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)]">
         <a href="#main" className="sr-only z-50 rounded-md bg-ui-solid px-3 py-2 text-sm font-semibold text-ui-on-solid focus:not-sr-only focus:absolute focus:left-3 focus:top-3">
           Skip to content
         </a>
         <TopHeader />
         <Sidebar onHelp={openHelp} />
-        <main id="main" tabIndex={-1} className="min-w-0 overflow-y-auto outline-none">
+        {/* The only scroll area of the console. `relative` keeps absolutely positioned children (screen-reader labels
+            among them) inside it: without it they size the document and add a second, outer scrollbar. */}
+        <main id="main" tabIndex={-1} className="relative min-w-0 overflow-y-auto overscroll-contain outline-none">
           {children}
         </main>
         <BottomNav onHelp={openHelp} />

@@ -27,7 +27,7 @@ export const REPORTS: NavItem = { label: "Reports", href: "/reports", icon: File
 export const PEOPLE: NavItem = { label: "Registered people", href: "/people", icon: UserCheck };
 export const SETTINGS: NavItem = { label: "Settings", href: "/settings", icon: Settings2 };
 
-/** Sidebar groups. Every role sees every page; a page explains when it is for supervisors only. */
+/** Sidebar groups; Settings sits at the bottom of the sidebar. Every role sees every page; a page explains when it is for supervisors only. */
 export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   { label: "WORKSPACE", items: [DASHBOARD, INCIDENTS, ZONES] },
   { label: "INSIGHTS", items: [ANALYTICS, REPORTS] },

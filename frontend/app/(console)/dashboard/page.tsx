@@ -125,9 +125,9 @@ function Dashboard() {
   const canEditZones = auth.status === "signed-in" && EDITOR_ROLES.includes(auth.role ?? "");
 
   return (
-    <div className="p-4 pb-6 sm:p-7">
+    <div className="flex flex-col gap-5 p-4 pb-6 sm:gap-6 sm:p-7">
       {expanded ? (
-        <div className="mb-6 sm:mb-[34px]">
+        <div>
           <button
             ref={back}
             type="button"
@@ -166,28 +166,29 @@ function Dashboard() {
           </div>
         </div>
       ) : (
-        <MonitoringOverview feed={feed} signedIn={auth.status === "signed-in"} streaming={auth.status === "signed-in" && streamStatus === "open"} />
+        <MonitoringOverview feed={feed} signedIn={auth.status === "signed-in"} checking={auth.status === "loading"} streaming={auth.status === "signed-in" && streamStatus === "open"} />
       )}
 
       {/* Below the desktop layout the incident list comes after every camera, so say here that something waits. */}
       {!expanded && newCount && newCount !== "0" && (
-        <Link href="/incidents" className="mb-4 flex min-h-11 items-center gap-2.5 rounded-md bg-ui-danger-bg px-3.5 text-[13px] font-medium text-ui-danger-text transition-[filter] hover:brightness-110 xl:hidden" data-testid="dashboard-new-incidents">
+        <Link href="/incidents" className="flex min-h-11 items-center gap-2.5 rounded-md bg-ui-danger-bg px-3.5 text-[13px] font-medium text-ui-danger-text transition-[filter] hover:brightness-110 xl:hidden" data-testid="dashboard-new-incidents">
           <span className="size-1.5 shrink-0 rounded-full bg-ui-danger" />
           {newCount} new {newCount === "1" ? "incident needs" : "incidents need"} review
           <ArrowRight size={16} strokeWidth={1.7} className="ml-auto shrink-0" />
         </Link>
       )}
 
-      {/* Side by side on desktop, so the camera feeds stay near the top. A connected camera's video takes the full width.
-          Kept mounted while a camera is expanded, so live video and a shared camera are not dropped. */}
+      {/* People count and live-camera controls come after the camera feeds, so the feeds and incidents are seen first.
+          While a phone or laptop sends live video (a <figure>), this panel holds the live picture and moves above the
+          feeds. Kept mounted while a camera is expanded, so live video and a shared camera are not dropped. */}
       {auth.status === "signed-in" && (
-        <div className={expanded ? "hidden" : `mb-7 grid grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6 ${LIVE_CONTROL_URL ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:has-[figure]:grid-cols-[minmax(0,1fr)]" : ""}`}>
+        <div className={expanded ? "hidden" : `order-2 grid grid-cols-[minmax(0,1fr)] gap-4 has-[figure]:order-1 sm:gap-6 ${LIVE_CONTROL_URL ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] xl:has-[figure]:grid-cols-[minmax(0,1fr)]" : ""}`}>
           <PeopleCount live={live} detection={detection} cameraId={PREVIEW_CAMERA_ID} />
           {LIVE_CONTROL_URL && <LiveMonitoring />}
         </div>
       )}
 
-      <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+      <div className="order-1 flex flex-col gap-6 xl:flex-row xl:items-start">
         <section className="min-w-0 flex-1" aria-label={expanded ? "Camera" : "Camera feeds"}>
           {!expanded && (
             <div className="mb-[22px] flex flex-wrap items-center gap-2.5">
@@ -276,13 +277,6 @@ function Dashboard() {
                   />
                 </div>
               )}
-              <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs" aria-label="Status key">
-                <li className="text-ui-muted"><span className="font-semibold text-ui-ok">LIVE</span>&nbsp; Real-time stream</li>
-                <li className="text-ui-muted"><span className="font-semibold text-ui-accent">PREVIEW</span>&nbsp; Timed snapshots</li>
-                <li className="text-ui-muted"><span className="font-semibold text-ui-warn">STALE</span>&nbsp; Frozen image</li>
-                <li className="text-ui-muted"><span className="font-semibold text-ui-danger">OFFLINE</span>&nbsp; No connection</li>
-                <li className="text-ui-muted"><span className="font-semibold text-ui-muted">RECORDED</span>&nbsp; Saved footage</li>
-              </ul>
             </>
           )}
         </section>

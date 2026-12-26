@@ -9,7 +9,7 @@ import SystemStatus from "./SystemStatus";
 import { useAuth } from "./AuthProvider";
 import { useConsoleData } from "./console/ConsoleData";
 import { SITE_NAME } from "@/lib/cameras";
-import { dayPKT, useNow } from "@/lib/time";
+import { clockPKT, dayPKT, useNow } from "@/lib/time";
 
 const ROLES: Record<string, string> = { operator: "Security operator", supervisor: "Site supervisor", admin: "Administrator" };
 
@@ -20,18 +20,24 @@ export default function TopHeader() {
   const hasNew = !!newCount && newCount !== "0";
 
   return (
-    <header className="relative flex h-[100px] shrink-0 items-start gap-3 border-b border-ui-line bg-ui-side px-4 pt-3 md:col-span-2 md:h-[76px] md:items-center md:px-4 md:pt-0 xl:col-span-1 xl:col-start-2 xl:px-7">
-      <Link href="/" className="flex h-11 items-center xl:hidden">
+    <header className="flex h-14 min-w-0 shrink-0 items-center gap-2 md:gap-3 border-b border-ui-line bg-ui-side px-3 md:col-span-2 md:h-[76px] md:px-4 xl:col-span-1 xl:col-start-2 xl:px-7">
+      <Link href="/" className="flex h-11 shrink-0 items-center xl:hidden">
         <Logo className="text-[22px]" />
       </Link>
-      <span className="absolute bottom-3 left-4 max-w-[55%] truncate text-xs text-ui-muted md:static md:ml-6 md:max-w-none md:text-sm md:font-medium md:text-ui-text xl:ml-0">{SITE_NAME}</span>
-      <span className="mx-3 hidden h-7 w-px shrink-0 bg-ui-line md:block" />
-      <span className="absolute bottom-3 right-4 flex md:static">
-        <SystemStatus />
-      </span>
+      <span className="hidden min-w-0 truncate text-sm font-medium md:ml-6 md:block xl:ml-0">{SITE_NAME}</span>
+      <span className="hidden h-7 w-px shrink-0 bg-ui-line md:block" />
+      {/* Phones show only the dot while the service is up; a failure is always spelled out. */}
+      <SystemStatus compact />
 
       <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-3 lg:gap-4">
-        <span className="hidden text-xs font-medium uppercase text-ui-muted lg:block">{now ? dayPKT(now) : ""}</span>
+        <span className="hidden text-xs font-medium tabular-nums text-ui-muted md:block" title="All times UTC+05:00">
+          {now ? (
+            <>
+              <span className="text-ui-text">{clockPKT(now)}</span>
+              <span className="max-lg:hidden"> · {dayPKT(now)}</span>
+            </>
+          ) : null}
+        </span>
         <Link
           href="/incidents"
           aria-label={hasNew ? `${newCount} new incidents` : "Incidents"}

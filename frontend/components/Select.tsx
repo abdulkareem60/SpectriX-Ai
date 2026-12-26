@@ -17,7 +17,7 @@ interface Props<T extends string> {
 /** The one drop-down of the console: a native select with the console's height, arrow and colours. */
 export default function Select<T extends string>({ label, value, onChange, labelled, onCard, disabled, className = "", children }: Props<T>) {
   return (
-    <label className={`block min-w-0 ${className}`}>
+    <label className={`relative block min-w-0 ${className}`}>
       <span className={labelled ? "mb-1.5 block text-xs text-ui-muted" : "sr-only"}>{label}</span>
       <span className="relative block">
         <select
