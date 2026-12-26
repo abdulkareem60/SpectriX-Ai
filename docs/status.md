@@ -1,0 +1,92 @@
+# Project status
+
+**Checked:** 2026-12-26 (PKT) against `origin/staging` at `fa7df97`. Update this file whenever a status below changes (rules in [CLAUDE.md](../CLAUDE.md#keeping-status-accurate)).
+
+This is the single place for *where things stand*. Feature definitions and acceptance criteria stay in [requirements.md](requirements.md); decisions are in [decisions.md](decisions.md).
+
+## Status labels
+
+| Label | Means | Evidence required |
+|---|---|---|
+| **IMPLEMENTED** | The code is on `staging` | A commit on `origin/staging` |
+| **TESTED** | Say which kind: **CI** (automated tests, green on GitHub), **Local** (run by hand, with date), **Real camera** (people in front of a real webcam, phone or RTSP camera, with date and result) | A CI run, a recorded result, or a doc line with a date |
+| **PUSHED** | On `origin/staging` (`main` is behind; see below) | `git ls-remote` / compare |
+| **DEPLOYED** | Running on a named environment at that commit | A deployment status or console check, with date |
+
+A green build or CI run never counts as **Real camera** tested.
+
+## Architecture as built
+
+```text
+Browser camera (phone / laptop) ──▶ LiveKit Cloud ──▶ GPU worker on Modal (YOLO26s + ByteTrack + zone rule)
+                                                         └─ alerts, snapshots, preview (session token) ──▶ FastAPI API
+Laptop worker (worker/, file / webcam / RTSP) ── X-Worker-Key ─────────────────────────────────────────▶ FastAPI API
+FastAPI API (backend/, Docker on Render) ──▶ Firestore + Firebase Auth (records, snapshots, browser keys)
+Next.js console (frontend/, Vercel) ── Firebase ID token + X-Browser-Proof ──▶ FastAPI API
+```
+
+- One shared Supervisor login; monitoring data belongs to the **browser profile** that started it ([proposal](proposals/member-accounts.md)).
+- Data from the laptop worker key has no owner and is shown in no browser.
+- Details: [live/README.md](../live/README.md), [staging.md](staging.md), [live-video.md](live-video.md). [architecture.md](architecture.md) predates the frontend and the live path (see "Doc drift").
+
+## Features
+
+Commit = where it landed on `staging`. "No record" = I found no dated result in the repository, PRs or commit messages; it may have been done but was not recorded.
+
+| Feature | IMPLEMENTED | TESTED: CI | TESTED: Local / Real camera | PUSHED | DEPLOYED |
+|---|---|---|---|---|---|
+| Person detection + tracking (worker, Modal GPU) | Yes (`25cb729`, tuned `aeae9f0`) | Yes: worker tests, tracking regression | Accuracy on **2 recorded clips** only (2026-11-14). Laptop webcam + Modal T4 latency measured 2026-12-12. RTSP: **never** on a real camera. Live missed/duplicate alerts: **not measured** | Yes | Modal: **unverified** |
+| Restricted-zone entry → incident (dedupe, per-person incidents; limits in [decisions C11](decisions.md#c11-in-detail-what-the-rule-does-and-where-it-can-be-wrong)) | Yes (`19fdedc`, `bcfc25b`) | Yes: backend + emulator + worker rules (scripted tracks) | End-to-end with emulators, recorded video: 2026-11-11. Real camera: one staging walk on 2026-12-20, cited in a test docstring: one person got 4 track IDs and **4 alerts**. No later real-camera record | Yes | API: **unverified** |
+| Zone editor (UI + API, version history) | Yes (`5ac6f02`, `f450013`) | API only; **no frontend CI** | No record | Yes | Frontend: yes. API: unverified |
+| Live monitoring (LiveKit + Modal, one GPU session) | Yes (`9a13d08`, `4de9144`) | No CI job covers `live/` | `live/test_session.py` passed locally 2026-12-26 (session logic only). Real phone/laptop camera through LiveKit: **no record** | Yes | Frontend: yes. Modal runner: **unverified** |
+| Private monitoring per browser profile | Yes (`71fd2b5`, `ec64630`) | Yes: `test_browser_privacy.py` | Two-browser staging test (proposal §5, phase 6): **no record** | Yes | Frontend: yes. API: **unverified**. [Proposal](proposals/member-accounts.md) still says "not yet deployed" |
+| People count on dashboard | Yes (`78823d7`) | No frontend CI | Count error vs manual counts: **not measured** | Yes | Frontend: yes |
+| Phone/laptop notifications (Web Push) | Yes (`5a1385c`) | Yes: `test_push_api.py` | Real device: **no record** | Yes | Needs `VAPID_PRIVATE_KEY` on the API: **unverified** |
+| PDF / XLSX reports (in browser) | Yes (`ec91300`) | No frontend CI | Requirements ticks "same incidents as API" and "opens in Excel", undated | Yes | Frontend: yes |
+| Registered People **pilot** (printed QR card, no face data; not an approved long-term requirement) | Yes (`15c2b75`, `265f098`) | Yes: `test_people.py`, `test_checkin.py` | Real camera: **not done**; requirements says it needs one | Yes | Frontend: yes. API: unverified |
+| Alert snapshots as evidence (live path; still JPEGs, not video) | Yes (stored via API as Firestore `evidence` documents) | Yes (backend) | No record | Yes | API: unverified |
+| Analytics page | Yes (`349308a`) | No frontend CI | No record | Yes | Frontend: yes |
+| Closed-loop response (team, escalation, SOS, picture check, proof drill) | **No**: only on `feature/closed-loop-response` (`433e5bf`, 2026-12-24) | **No CI run** (no PR opened, so workflows did not trigger) | No record | Branch only | Vercel **preview** builds succeeded; not on staging |
+| Loitering, line crossing, camera health, unattended objects, fall detection, face recognition | No | — | — | — | — |
+
+Feature numbers and acceptance criteria: [requirements.md](requirements.md). Face recognition is **not approved or built** ([decisions O7](decisions.md#open-undecided)). No decision is recorded as owner-approved yet ([decisions](decisions.md#approved)).
+
+## Branches and PRs (2026-12-26)
+
+| Branch / PR | State |
+|---|---|
+| `staging` `fa7df97` | Integration branch. 28 commits ahead of `main`, 0 behind. The six 2026-12-24 commits were pushed directly, not through PRs |
+| `main` `8acbb74` | Protected by ruleset "Protect main" (PR + 1 approval). Last change 2026-11-28 |
+| [PR #7](https://github.com/abdulkareem60/SpectriX-Ai/pull/7) `staging` → `main` | Open, mergeable, **review required, no reviews yet**. All checks green on `fa7df97`. Its description was written for `349308a` (2026-12-18) and is out of date (it says reports and registered people are not built) |
+| `feature/closed-loop-response` | 1 commit ahead of `staging`, no PR |
+| `feature/registered-people-pilot` | Same commit as `staging` |
+| `feature/api-incidents`, `feature/person-zone-worker`, `feature/monitoring-ui`, `feature/incident-review-ui`, `feature/browser-private-sessions`, `feature/console-insights-pages` | 0 ahead of `staging`: everything on them is already in `staging` |
+
+## Environments
+
+| Environment | What is verified | Not verified |
+|---|---|---|
+| Vercel `spectrix-ai-staging` and `spectrix-ai-staging-branch` (staging frontend) | GitHub status "Deployment has completed" for `fa7df97`. `spectrix-staging.vercel.app`, `spectrixai-staging.vercel.app`, `spectrix-ai-staging-branch.vercel.app` answered HTTP 200 on 2026-12-26 | Which of these addresses is the one shared with the team; which commit each serves now |
+| Vercel production frontend `spectrixai.vercel.app` | Answered HTTP 200 on 2026-12-26 | PR #7 (2026-12-18) says it serves promoted build `8e05134`; not checked since |
+| Render staging API | `render.yaml` defines `spectrix-ai-staging-api`, auto-deploy **off** | Its address (not in the repo), whether it exists, and which commit it runs. PR #7 says "the Render API already builds from staging" |
+| Modal `spectrix-live` (GPU runner) | Code in `live/app.py` | Deployed version; no deploy record in the repo |
+| Firebase (Auth, Firestore) | Rules and indexes in the repo | Deployed rules/indexes; project ID (not in the repo) |
+
+No GitHub Deployments are recorded; Vercel reports only through commit statuses. Render, Modal and Firebase need the owner's consoles.
+
+## Known blockers and risks
+
+1. **Deployed backend state is unknown.** Render, Modal and Firebase cannot be checked from this checkout, so no API feature can be called DEPLOYED.
+2. **No real-camera validation is recorded** for live alerts, private monitoring, notifications or the registered-people pilot.
+3. **PR #7 needs a reviewer** other than the author; its description is stale.
+4. **CI is not a required check** on `main`, there is **no frontend CI** (lint, `tsc`, build) and no CI for `live/`.
+5. **Free-plan limits** (Render sleep and 750 h/month, Firestore 50k reads/day): see [staging.md](staging.md#free-plan-limits-that-matter).
+6. **Doc drift:** [requirements.md](requirements.md) and [architecture.md](architecture.md) still say the frontend has no code; the [proposal](proposals/member-accounts.md) says not deployed. This file overrides them on status until they are updated.
+
+## Next three priorities (proposed, not approved)
+
+These are my suggestions from the evidence above. They become priorities only when you approve them; then record that in [decisions.md](decisions.md).
+
+1. **Record what is deployed:** Render service, its commit and env vars present (names only), Modal app version, Firebase indexes. Update the Environments table.
+2. **One recorded real-camera session on staging:** the two-browser privacy test (proposal §5) plus walk-in alerts, with results and date in this file.
+3. **Decide `feature/closed-loop-response`:** open a PR into `staging` so CI runs, or park it; then refresh PR #7's description and get it reviewed.
