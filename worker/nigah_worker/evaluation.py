@@ -141,7 +141,8 @@ def live(video: str, model: str, imgsz: int, tracker_yaml: str, det_conf: float,
 def apply_rule(tracks: list[list[TrackedPerson]], cfg: WorkerConfig, fps: float, width: int, height: int):
     zones = [Zone(z.id, z.name, tuple(z.points)) for z in cfg.zones]
     r = cfg.rule
-    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor)
+    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor,
+                              r.max_box_area, r.side_cut_area)
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     entries, inside = [], []
     for i, people in enumerate(tracks):

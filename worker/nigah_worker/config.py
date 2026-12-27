@@ -87,6 +87,8 @@ class RuleConfig(_Strict):
     track_gap_seconds: float = Field(default=5.0, ge=0)
     reentry_cooldown_seconds: float = Field(default=30.0, ge=0)
     anchor: Literal["bottom_center", "center"] = "bottom_center"
+    max_box_area: Unit | None = 0.60  # ignore boxes larger than this share of the frame (a hand on the lens)
+    side_cut_area: Unit | None = 0.30  # ... or larger than this and cut off by the left or right edge
 
 
 class PreviewConfig(_Strict):

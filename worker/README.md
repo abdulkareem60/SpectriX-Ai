@@ -248,6 +248,43 @@ What was tried and did **not** remove the duplicate:
 
 **Limits of this evidence.** It rests on 2 short clips from one camera and one occlusion that caused the failure, with 6 people scored in total. It shows that this failure is fixed and nothing broke on the second clip. It does **not** prove general accuracy.
 
+### Hand close to the lens (2026-12-27, YOLO26s at 640 px, CPU)
+
+On the real-phone test, both Camera 2 incidents were a hand held close to the lens, detected as a person at 0.85 and 0.92. The boxes covered 70% and 45% of the frame. The live worker's anchor is the box centre, which landed just inside the zone. Re-running YOLO26s on the two snapshots gave 0.79 and 0.88. Confidence cannot separate these hands from real close-up people (`zidane.jpg` scores 0.90–0.93), so a higher threshold does not fix it.
+
+How it was measured:
+- **Negatives:** each hand snapshot moved slightly for 3 s, which is **simulated motion, not a real hand video**.
+- **Positives:**
+  - 3 real warehouse clips from above;
+  - one corridor crossing;
+  - `zidane.jpg` (two people, cut off by the bottom edge, like at a webcam);
+  - the same image shifted so one person is cut off by the right edge.
+- Every clip ran through the real tracker and rule at live settings.
+- Each clip used a drawn zone, and again a zone covering the whole frame. A rule that only moves the anchor point can hide the problem in one zone and not another.
+- Every warehouse alert was checked by eye: all were real people.
+
+Alerts that opened an incident (drawn zone / whole-frame zone):
+
+| Rule | Hand 1 | Hand 2 | Close people (2) | Close, side-cut (2) | Corridor (1) | Warehouse clips |
+|---|---|---|---|---|---|---|
+| Before: centre, 3 frames | 1 / 1 | 1 / 1 | 2 / 2 | 1 / 2 | 1 / 1 | 3, 3, 3 / 3, 3, 4 |
+| Feet anchor | 0 / **1** | 0 / **1** | **0** / 2 | **0** / 2 | 1 / 1 | same |
+| Centre + 0.5 s inside | 0 / **1** | 0 / **1** | 2 / 2 | 1 / 2 | 1 / 1 | 3, 3, **2** / 3, 3, **3** |
+| Box ≤ 40% of the frame | 0 / 0 | 0 / 0 | **1** / **1** | 1 / 2 | 1 / 1 | same |
+| **Now: box ≤ 60%, and ≤ 30% when cut by the left or right edge** | **0 / 0** | **0 / 0** | 2 / 2 | 1 / 2 | 1 / 1 | same |
+
+Two results in the table need explaining:
+- The feet anchor and the 0.5 s wait only looked like fixes: both hand centres sat on the zone's top edge. With a whole-frame zone, both hands alert again.
+- With the chosen rule, the side-cut close person alerted after 2.5 s, once the box came off the edge, instead of at once.
+
+**Limits:**
+- Two real negative frames, so other hand or object poses can still alert. In particular, a box of 30–60% that touches no side edge is not caught.
+- A person very close to the camera and cut off by a side edge alerts late or not at all.
+- The vtest and PETS clips were not on this machine, so the regression fixture stands in for them.
+- **No real-phone test with a whole person has been done.**
+
+A person-pose check (shoulders and head visible) would be stronger. It needs a pose model download and has not been tested.
+
 **Speed.** On this laptop's CPU, `yolo26s` runs at about 3 fps, slower than a 7–10 fps camera. With a live camera the worker would fall behind and effectively skip frames, which the evaluation shows causes ID switches. For live use, run on a GPU or a faster CPU, or test `--imgsz 480` (about 5.5 fps, still correct on both clips) before relying on it.
 
 ## Event fields

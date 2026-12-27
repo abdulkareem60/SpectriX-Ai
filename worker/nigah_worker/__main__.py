@@ -138,7 +138,8 @@ def _run(args, cfg, env, source, stop: threading.Event, resources: contextlib.Ex
     else:
         zones = [Zone(z.id, z.name, tuple(z.points)) for z in cfg.zones]
     r = cfg.rule
-    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor)
+    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor,
+                              r.max_box_area, r.side_cut_area)
     session_id = new_session_id()
     event_log = EventLog(cfg.output.event_log)
 

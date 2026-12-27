@@ -167,3 +167,38 @@ def test_reset_forgets_everything() -> None:
     play(r, [[person(1, True)]] * 5)
     r.reset()
     assert len(play(r, [[person(1, True)]] * 5, start=T0 + timedelta(seconds=1))) == 1
+
+
+# Boxes from the real-phone test (2026-12-27) and from close-up people, scaled to the 1000 x 1000 test frame.
+EVERYWHERE = Zone("all", "All", ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+HAND_ACROSS_LENS = (0, 74, 990, 784)   # 70% of the frame, cut by both sides (alerted at 0.85)
+HAND_FROM_SIDE = (183, 136, 1000, 686)  # 45%, cut by the right edge (alerted at 0.92)
+SEATED_CLOSE = (92, 288, 868, 993)      # 55%, cut by the bottom edge only: a person at a webcam
+EDGE_OF_VIEW = (0, 400, 61, 800)        # small, cut by the left edge: a person walking into view
+
+
+def alerts_for(box, **kw) -> int:
+    r = RestrictedZoneRule([EVERYWHERE], min_score=0.4, confirm_frames=3, anchor="center", **kw)
+    return len(play(r, [[TrackedPerson(1, box, 0.9)]] * 30))
+
+
+def test_a_hand_on_the_lens_does_not_alert() -> None:
+    assert alerts_for(HAND_ACROSS_LENS) == 0
+    assert alerts_for(HAND_FROM_SIDE) == 0
+
+
+def test_close_or_partly_visible_people_still_alert() -> None:
+    assert alerts_for(SEATED_CLOSE) == 1
+    assert alerts_for(EDGE_OF_VIEW) == 1
+
+
+def test_the_size_limits_can_be_switched_off() -> None:
+    assert alerts_for(HAND_ACROSS_LENS, max_box_area=None, side_cut_area=None) == 1
+    assert alerts_for(HAND_FROM_SIDE, side_cut_area=None) == 1
+
+
+def test_a_person_already_inside_who_comes_close_to_the_lens_is_not_alerted_again() -> None:
+    r = RestrictedZoneRule([EVERYWHERE], min_score=0.4, confirm_frames=3, exit_frames=3, anchor="center")
+    far, near = TrackedPerson(1, (400, 300, 500, 700), 0.9), TrackedPerson(1, HAND_ACROSS_LENS, 0.9)
+    entries = play(r, [[far]] * 10 + [[near]] * 10 + [[far]] * 10)
+    assert sum(not e.joined for e in entries) == 1  # coming back joins the open incident

@@ -48,6 +48,8 @@ exit_frames = 5                  # frames outside before the person counts as ha
 track_gap_seconds = 5.0          # forget a track not seen for this long
 reentry_cooldown_seconds = 30.0  # same person re-entering sooner than this does not alert again
 anchor = "bottom_center"         # "bottom_center" (feet) or "center"
+max_box_area = 0.60             # ignore a box bigger than this share of the frame (a hand on the lens)
+side_cut_area = 0.30            # ... or bigger than this and cut off by the left or right edge
 
 [output]
 event_log = "runtime/events.jsonl"   # local log of emitted events and API replies

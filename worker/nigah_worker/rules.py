@@ -22,6 +22,13 @@ Which entries alert:
     `HANDOVER_SECONDS` of the one track that vanished there, and the two were never seen together. If the lost track
     is seen again next to it, they are two people after all and the second one alerts then.
 
+Boxes that cannot be a person walking into the zone are ignored for entry (they still count as "seen", like a
+low-score box): one covering more than `max_box_area` of the frame, or more than `side_cut_area` while cut off by the
+frame's left or right edge. On the real-phone test (2026-12-27) a hand close to the lens was detected as a person at
+0.85 and 0.92 with boxes of 70% and 45% of the frame, and alerted twice. Real people in view, standing or seated close
+to a webcam, were up to 54% of the frame and cut off by the bottom edge only. Measured in worker/README.md. Set either to
+None to switch it off.
+
 Known limit: a person who is lost for longer, or found somewhere else, gets a second alert. The rule cannot tell them
 from a different person, and in a restricted area an extra alert is the safe mistake.
 """
@@ -88,6 +95,8 @@ class RestrictedZoneRule:
     track_gap_seconds: float = 5.0
     reentry_cooldown_seconds: float = 30.0
     anchor: str = "bottom_center"
+    max_box_area: float | None = 0.60
+    side_cut_area: float | None = 0.30
     _states: dict[tuple[int, str], _State] = field(default_factory=dict, init=False, repr=False)
     _incidents: dict[tuple[int, str], _Incident] = field(default_factory=dict, init=False, repr=False)  # newest per (track, zone)
     # (new track, zone) -> the lost track it was taken to be, while that can still turn out to be wrong
@@ -108,7 +117,7 @@ class RestrictedZoneRule:
                 if st is None:
                     st = self._states[key] = _State(first_seen=now, first_box=person.box, born_inside=in_polygon)
                 st.last_seen, st.last_box = now, person.box
-                if in_polygon and person.score >= self.min_score:
+                if in_polygon and person.score >= self.min_score and self.could_be_entering(person.box, width, height):
                     st.out_streak = 0
                     if st.inside:
                         if self._handovers.get(key) in present:  # seen side by side: not the same person after all
@@ -132,6 +141,15 @@ class RestrictedZoneRule:
                             st.out_streak = 0
         self._forget_stale(now)
         return events
+
+    def could_be_entering(self, box: Box, width: int, height: int) -> bool:
+        """False for a box too big to be someone in the scene: a hand or object close to the lens."""
+        x1, _, x2, _ = box
+        area = (x2 - x1) * (box[3] - box[1]) / (width * height)
+        if self.max_box_area is not None and area > self.max_box_area:
+            return False
+        side_cut = x1 <= 0.02 * width or x2 >= 0.98 * width
+        return not (self.side_cut_area is not None and side_cut and area > self.side_cut_area)
 
     def _enter(self, zone_id: str, track_id: int, now: datetime, score: float) -> ZoneEntry | None:
         key = (track_id, zone_id)
