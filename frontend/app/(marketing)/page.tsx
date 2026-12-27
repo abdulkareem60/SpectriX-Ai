@@ -237,7 +237,7 @@ export default function Home() {
                     className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                   <span className="absolute left-2 top-2 rounded bg-ink/75 px-1.5 py-0.5 text-[11px] font-medium text-on-ink">
-                    Illustrative image
+                    Illustrative, AI-generated
                   </span>
                 </div>
                 <h3 className="mt-4 font-semibold group-hover:text-brand">{ind.name}</h3>

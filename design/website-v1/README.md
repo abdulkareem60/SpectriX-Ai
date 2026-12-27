@@ -153,4 +153,4 @@ The implemented pages (`frontend/app/(marketing)`) replace the MEVA visuals with
 
 Inputs (`source-footage/`, `models/`) are git-ignored. Re-create them with the Pexels download URLs above and
 `python -I scripts/detect_clips.py yolo26s.pt <tracker.yaml> <out> <clips>` from the worker venv.
-Google Flow footage: not produced yet (needs the owner's DBMS Project Google account in Flow).
+Google Flow footage: see `flow-storyboard.md`.

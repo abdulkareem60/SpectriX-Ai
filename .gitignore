@@ -31,6 +31,8 @@ ui-debug.log
 # Exception: the website hero clip, rendered from licensed Pexels stock (see /credits). Never our own footage.
 !frontend/public/marketing/hero-1280.mp4
 !frontend/public/marketing/hero-mobile.mp4
+# Exception: illustrative website loops generated with Google Flow (see design/website-v1/flow-storyboard.md).
+!frontend/public/marketing/flow-*.mp4
 *.avi
 *.mkv
 *.pt

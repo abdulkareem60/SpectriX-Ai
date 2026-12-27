@@ -1,6 +1,6 @@
 // Solutions (built from the handover spec in design/website-v1/README.md; no Figma frame was drawn).
 import type { Metadata } from "next";
-import Image from "next/image";
+import LoopVideo from "@/components/marketing/LoopVideo";
 import { Container, CtaBand, Section, SectionHeader, StatusBadge, TextLink } from "@/components/marketing/ui";
 import { industries, type Status, pageMetadata } from "@/lib/marketing/site";
 
@@ -83,9 +83,20 @@ export default function SolutionsPage() {
         return (
           <Section key={ind.slug} id={ind.slug} tone={idx % 2 ? "page" : "card"} labelledBy={`${ind.slug}-title`}>
             <div className={`grid items-center gap-10 lg:grid-cols-2 ${idx % 2 ? "lg:[&>*:first-child]:order-2" : ""}`}>
-              <figure className="relative aspect-[3/2] overflow-hidden rounded-xl bg-raised">
-                <Image src={ind.media} alt="" fill sizes="(min-width: 1024px) 640px, 100vw" className="object-cover" />
-                <figcaption className="absolute left-3 top-3 rounded bg-ink/75 px-2 py-1 text-xs font-medium text-on-ink">Illustrative image</figcaption>
+              <figure className="overflow-hidden rounded-xl bg-ink">
+                <LoopVideo
+                  className="aspect-video"
+                  poster={ind.media}
+                  label={`Illustrative AI-generated footage of a ${ind.name.toLowerCase()} site`}
+                  sources={[
+                    { src: `/marketing/flow-${ind.clip}-640.mp4`, type: "video/mp4", media: "(max-width: 639px)" },
+                    { src: `/marketing/flow-${ind.clip}-960.webm`, type: "video/webm" },
+                    { src: `/marketing/flow-${ind.clip}-960.mp4`, type: "video/mp4" },
+                  ]}
+                />
+                <figcaption className="px-4 py-3 text-xs font-medium text-on-ink">
+                  Illustrative footage, AI-generated with Google Flow. Not a customer site and not detector output.
+                </figcaption>
               </figure>
               <div>
                 <h2 id={`${ind.slug}-title`} className="text-[28px] font-semibold leading-[34px] tracking-[-0.02em] sm:text-[32px] sm:leading-[38px]">
