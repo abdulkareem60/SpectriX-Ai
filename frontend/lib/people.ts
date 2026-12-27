@@ -14,6 +14,8 @@ export const DAY_LABEL = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Measured on test footage (docs/requirements.md §9). Shown wherever a match is shown, until a real-camera test replaces it. */
 export const MEASURED_RATE = "In testing, automatic face matching recognised 1 of 6 entries by enrolled people. Treat every match as a lead to check, not proof.";
+/** The same limitation, as a short line for the top of a page or panel. */
+export const RATE_SHORT = "in testing it recognised only 1 of 6 entries by enrolled people. Treat a match as a lead to check, not proof.";
 
 export type IdentityTone = "likely" | "exception" | "unclear" | "unknown" | "none" | "rejected";
 export interface IdentityTag {

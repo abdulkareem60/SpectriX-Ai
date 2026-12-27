@@ -17,7 +17,7 @@ interface Props {
 
 export default function RegisterDialog(p: Props) {
   return (
-    <Dialog open={p.open} onClose={p.onClose} label="Register a person" className="w-[520px]">
+    <Dialog open={p.open} onClose={p.onClose} label="Add a person" className="w-[520px]">
       <Form {...p} />
     </Dialog>
   );
@@ -44,12 +44,15 @@ function Form({ testOnly, onClose, onRegistered }: Props) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const ticks = [!adult && "18 or older", !consent && "agreed", testOnly && !test && "test identity"].filter(Boolean);
+    const missing = [!name.trim() && "Enter their name.", ticks.length && `Tick the boxes still empty (${ticks.join(", ")}).`].filter(Boolean);
+    if (missing.length) return setError(missing.join(" "));
     setBusy(true);
     setError(null);
     try {
       onRegistered(await registerPerson(await getToken(), name.trim(), role, NOTICE_VERSION, test));
     } catch (err) {
-      setError(`The person wasn’t registered. ${peopleError(err)}`);
+      setError(`The person wasn’t added. ${peopleError(err)}`);
       setBusy(false);
     }
   };
@@ -57,10 +60,11 @@ function Form({ testOnly, onClose, onRegistered }: Props) {
   return (
     <form onSubmit={submit} className="relative max-h-[90dvh] overflow-y-auto p-5" data-testid="register-form">
       <CloseButton onClick={onClose} />
-      <h2 className="pr-14 text-[21px] font-semibold leading-[30px]">Register a person</h2>
+      <h2 className="pr-14 text-[21px] font-semibold leading-[30px]">Add a person</h2>
+      <p className="mt-1 text-[13px] text-ui-muted">Next you’ll add a face photo, then choose where and when they may be.</p>
       <label className="mt-4 block text-[13px] font-medium">
         Name
-        <input data-autofocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" className="mt-2 h-11 w-full rounded-md border border-ui-line bg-ui-control px-3 text-base sm:text-[13px]" />
+        <input data-autofocus aria-required="true" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" className="mt-2 h-11 w-full rounded-md border border-ui-line bg-ui-control px-3 text-base sm:text-[13px]" />
       </label>
       <fieldset className="mt-4">
         <legend className="text-[13px] font-medium">Role</legend>
@@ -74,7 +78,7 @@ function Form({ testOnly, onClose, onRegistered }: Props) {
         </div>
       </fieldset>
       <div className="mt-5 rounded-lg bg-ui-control p-4">
-        <h3 className="text-[13px] font-semibold">Read this to the person</h3>
+        <h3 className="text-[13px] font-semibold">Read this to them first</h3>
         <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs leading-[18px] text-ui-muted">
           {NOTICE.map((n) => <li key={n}>{n}</li>)}
         </ul>
@@ -85,18 +89,18 @@ function Form({ testOnly, onClose, onRegistered }: Props) {
       </label>
       <label className={check}>
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-current" />
-        They heard or read this notice and agreed in person to face matching.
+        They heard or read this and agreed, in person, to face matching.
       </label>
       {testOnly && (
         <label className={`${check} rounded-md bg-ui-warn-bg p-3 text-ui-warn`}>
           <input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-current" />
-          This is an authorised test identity with test photos, not a real person being monitored. (This server is in test mode.)
+          This is an authorised test identity with test photos, not a real person. This server accepts nothing else.
         </label>
       )}
       {error && <p role="alert" className="mt-3 text-xs text-ui-danger-text">{error}</p>}
       <div className="mt-6 flex justify-end gap-2.5">
         <button type="button" onClick={onClose} className={quietButton}>Cancel</button>
-        <button type="submit" disabled={busy || !name.trim() || !adult || !consent || (testOnly && !test)} className={solidButton}>{busy ? "Registering…" : "Register"}</button>
+        <button type="submit" disabled={busy} className={solidButton}>{busy ? "Adding…" : "Add person"}</button>
       </div>
     </form>
   );
