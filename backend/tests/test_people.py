@@ -307,6 +307,12 @@ def test_uncertain_match_has_no_name_and_shows_the_candidate_only_in_review(site
     ref = site.get(f"/v1/incidents/{incident}/identity/reference", headers=OPERATOR_A)  # the enrolled photo, to compare
     assert ref.status_code == 200 and ref.headers["content-type"] == "image/jpeg" and "no-store" in ref.headers["cache-control"]
 
+    for verdict in ("different_person", "cannot_tell"):  # the operator says no: the closest person is not shown again
+        assert site.post(f"/v1/incidents/{incident}/identity/review", json={"verdict": verdict}, headers=OPERATOR_A).status_code == 200
+        detail = identity(site, incident, detail=True)
+        assert (detail["status"], detail["reason"], detail["candidate"]) == ("uncertain", "operator_rejected", None)
+        assert site.get(f"/v1/incidents/{incident}/identity/reference", headers=OPERATOR_A).status_code == 404
+
 
 def test_incorrect_match_rejected_by_the_operator_loses_the_name_and_the_flag(site, worker_person) -> None:
     incident = Camera(site, zone=OTHER_ZONE).enter(9, [(face_of(0, 0.4), 70)] * 2)

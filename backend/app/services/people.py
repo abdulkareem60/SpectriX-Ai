@@ -424,6 +424,8 @@ class PeopleService:
                 return out.model_copy(update={"reason": "person_deleted"})
             return out.model_copy(update={"person_name": person.get("display_name"), "person_role": person.get("role"),
                                           "person_test_identity": bool(person.get("test_identity"))})
+        if out.status == "uncertain" and review is not None and review.verdict != "same_person":
+            return out.model_copy(update={"reason": "operator_rejected"})  # the closest person is not shown again either
         if detail and out.status == "uncertain":
             cand_id = note.candidate_id or note.person_id
             cand = people.get(cand_id or "")
