@@ -20,7 +20,7 @@ const rows = [
     what: "Illustrative industry footage and tiles (Solutions, Home)",
     source: "AI-generated with Google Flow (Veo 3.1 Lite), December 2026",
     licence: "Generated for SpectriX AI under the Google Flow terms",
-    changes: "Cut to a 7.5 s loop and compressed. Always captioned as AI-generated. Never used to show a detection result.",
+    changes: "Cut to a 7.5 s loop and compressed. Marked as AI-generated in an info note on each use and in the footer. Never used to show a detection result.",
   },
 ];
 

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { BellRing, Camera, EyeOff, Monitor, PenLine, ShieldCheck, Smartphone, UserCheck, Video } from "lucide-react";
 import LoopVideo from "@/components/marketing/LoopVideo";
+import MediaNote from "@/components/marketing/MediaNote";
 import {
   ButtonLink,
   CapabilityCard,
@@ -165,11 +166,8 @@ function Hero() {
                   </div>
                 }
               />
+              <MediaNote note="Real SpectriX detector output, run on licensed stock footage (Pexels). The zone was drawn for this demo; not a customer site." />
             </div>
-            <figcaption className="flex flex-wrap justify-between gap-x-3 gap-y-1 px-4 py-3 text-xs font-medium text-on-ink">
-              <span>Real detector output on licensed stock footage. Zone drawn for this demo.</span>
-              <span className="text-on-ink-muted">Footage: Pexels</span>
-            </figcaption>
           </figure>
         </div>
       </Container>
@@ -226,7 +224,7 @@ export default function Home() {
         <SectionHeader id="ind-title" eyebrow="Solutions" title="Built for sites with areas that must stay clear" />
         <ul className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
           {industries.map((ind) => (
-            <li key={ind.slug}>
+            <li key={ind.slug} className="relative">
               <Link href={`/solutions#${ind.slug}`} className="group block">
                 <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-raised">
                   <Image
@@ -236,13 +234,11 @@ export default function Home() {
                     sizes="(min-width: 1024px) 250px, (min-width: 640px) 50vw, 100vw"
                     className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
-                  <span className="absolute left-2 top-2 rounded bg-ink/75 px-1.5 py-0.5 text-[11px] font-medium text-on-ink">
-                    Illustrative, AI-generated
-                  </span>
                 </div>
                 <h3 className="mt-4 font-semibold group-hover:text-brand">{ind.name}</h3>
                 <p className="mt-1 text-sm leading-[22px] text-fg2">{ind.zones}</p>
               </Link>
+              <MediaNote note="Illustrative scene, AI-generated with Google Flow. Not a customer site and not detector output." className="absolute right-2 top-2" />
             </li>
           ))}
         </ul>

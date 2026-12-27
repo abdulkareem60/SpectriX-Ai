@@ -103,8 +103,7 @@ export default function CapabilitiesPage() {
               className="mt-8"
               src="/marketing/rule-frame.jpg"
               alt="A person inside a marked zone with a red box; other people outside the zone have cyan boxes."
-              caption="Real detector output on licensed stock footage"
-              source="Pexels"
+              note="Real SpectriX detector output, run on licensed stock footage (Pexels). The zone was drawn for this demo; not a customer site."
               sizes="(min-width: 1024px) 520px, 100vw"
             />
           </div>

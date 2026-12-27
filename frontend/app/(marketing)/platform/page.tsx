@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { ArrowRight, BellRing, FileSpreadsheet, LayoutGrid, ListChecks, PenLine } from "lucide-react";
+import MediaNote from "@/components/marketing/MediaNote";
 import { CheckList, Container, CtaBand, Section, SectionHeader, StatusBadge, TextLink, ButtonLink } from "@/components/marketing/ui";
 import { pageMetadata, type Status } from "@/lib/marketing/site";
 
@@ -165,7 +166,7 @@ export default function PlatformPage() {
   );
 }
 
-/** A rendition of the live view with sample data, labelled as such. */
+/** A rendition of the live view with sample labels; the info note says what the pictures are. */
 function ConsoleSample() {
   const tiles = [
     { name: "Aisle camera", zone: "Forklift aisle", state: "Occupied", alert: true, img: "/marketing/tile-1.jpg" },
@@ -177,7 +178,13 @@ function ConsoleSample() {
     <figure className="overflow-hidden rounded-xl bg-ink p-3 shadow-[var(--float)]">
       <div className="flex items-center justify-between px-1 pb-3 text-xs text-on-ink-muted">
         <span className="font-medium text-on-ink">Live view</span>
-        <span>4 cameras</span>
+        <span className="flex items-center gap-2">
+          4 cameras
+          <MediaNote
+            className="relative"
+            note="Console layout with sample labels. Pictures: real SpectriX detector output on licensed stock footage, not a customer site."
+          />
+        </span>
       </div>
       <ul className="grid grid-cols-2 gap-2">
         {tiles.map((t) => (
@@ -192,9 +199,6 @@ function ConsoleSample() {
           </li>
         ))}
       </ul>
-      <figcaption className="px-1 pt-3 text-xs text-on-ink-muted">
-        Console layout with sample labels. Pictures: real detector output on licensed stock footage, not a customer site.
-      </figcaption>
     </figure>
   );
 }

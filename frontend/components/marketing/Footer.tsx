@@ -61,7 +61,13 @@ export default function Footer() {
       </div>
       <div className="border-t border-line">
         <div className="mx-auto flex max-w-[1376px] flex-col gap-2 px-5 py-6 text-[13px] text-fg3 sm:flex-row sm:justify-between sm:px-8">
-          <p>© 2026 SpectriX AI</p>
+          <p>
+            © 2026 SpectriX AI · Product pictures are real detector output on licensed stock footage; industry scenes are
+            AI-generated.{" "}
+            <Link href="/credits" className="underline underline-offset-2 hover:text-fg">
+              Credits
+            </Link>
+          </p>
           <p>Retention and deletion policies are being finalised and will be published before general release.</p>
         </div>
       </div>

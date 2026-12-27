@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
+import MediaNote from "@/components/marketing/MediaNote";
 import type { Capability, Status } from "@/lib/marketing/site";
 
 export function Container({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -138,12 +139,11 @@ export function StatusBadge({ status }: { status: Status }) {
   );
 }
 
-/** A picture from a camera, always with a caption that says what it is. */
+/** A picture from a camera, with an info note that says what it is. */
 export function FootageFrame({
   src,
   alt,
-  caption,
-  source,
+  note,
   ratio = "aspect-video",
   priority = false,
   sizes = "(min-width: 1024px) 50vw, 100vw",
@@ -151,22 +151,16 @@ export function FootageFrame({
 }: {
   src: string;
   alt: string;
-  caption: string;
-  source?: string;
+  note: string;
   ratio?: string;
   priority?: boolean;
   sizes?: string;
   className?: string;
 }) {
   return (
-    <figure className={`overflow-hidden rounded-xl bg-ink ${className}`}>
-      <div className={`relative ${ratio}`}>
-        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} className="object-cover" />
-      </div>
-      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 text-xs font-medium text-on-ink">
-        <span>{caption}</span>
-        {source && <span className="text-on-ink-muted">{source}</span>}
-      </figcaption>
+    <figure className={`relative overflow-hidden rounded-xl bg-ink ${ratio} ${className}`}>
+      <Image src={src} alt={alt} fill sizes={sizes} priority={priority} className="object-cover" />
+      <MediaNote note={note} />
     </figure>
   );
 }
