@@ -29,6 +29,7 @@ export function identityTag(i: IncidentIdentity): IdentityTag {
     if (i.policy_exception) return { label: "Likely match · not authorised", tone: "exception" };
     return { label: i.permission === "authorised" ? "Likely match · authorised" : "Likely match", tone: "likely" };
   }
+  if (!(i.status in IDENTITY_LABEL)) return { label: "Face check", tone: "none" }; // an older or newer API: never guess
   return { label: IDENTITY_LABEL[i.status], tone: i.status === "uncertain" ? "unclear" : i.status === "unknown" ? "unknown" : "none" };
 }
 export const identityLabel = (i: IncidentIdentity): string => identityTag(i).label;
