@@ -70,6 +70,8 @@ class SiteSave(_In):
 
 class Site(SiteSave):
     updated_at: datetime | None = None
+    face_matching: bool = False  # the server has the face models; without them, people can be registered but not enrolled
+    test_identities_only: bool = True  # staging: only people marked as test identities can be registered
 
 
 # ---------------------------------------------------------------- people and consent
@@ -79,6 +81,7 @@ class PersonCreate(_In):
     adult: Literal[True]  # adults only
     consent: Literal[True]  # they read the face-matching notice and agreed, in person
     notice_version: Literal["2026-12-27"]
+    test_identity: bool = False  # an authorised test person (staging); required while the server is in test-only mode
 
 
 class ConsentRequest(_In):
@@ -144,6 +147,8 @@ class Person(BaseModel):
     deleted_at: datetime | None = None
     faces: list[FaceTemplate] = []
     legacy_card: bool = False  # a QR card was issued for the retired pilot; it no longer does anything
+    legacy: bool = False  # registered for the retired QR pilot: the name is not shown, and the record can only be deleted
+    test_identity: bool = False
 
 
 class PersonDetail(Person):
@@ -246,6 +251,7 @@ class IncidentIdentity(BaseModel):
     person_id: str | None = None
     person_name: str | None = None
     person_role: Role | None = None
+    person_test_identity: bool = False
     permission: PermissionResult | None = None
     policy_exception: bool = False  # an identified person who may not be here now: flag it to the operator
     score: float | None = None

@@ -36,7 +36,7 @@ const detail: Record<string, { example: string; alert: string; note: string }> =
   education: {
     example: "Labs and workshops outside lesson time, staff-only corridors and building-site hoarding.",
     alert: "Person entered Science lab 2 · Corridor camera",
-    note: "No face recognition and no video archive, which keeps the conversation with parents simple.",
+    note: "Face checks stay off unless you enrol staff, and no video is archived, which keeps the conversation with parents simple.",
   },
 };
 

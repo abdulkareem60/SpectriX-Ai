@@ -106,7 +106,8 @@ Set in `backend/.env` (see [`backend/.env.example`](backend/.env.example)). Neve
 | `BROWSER_REGISTRATIONS_PER_DAY` | No (`50`) | New browser profiles the API accepts per day |
 | `OPERATOR_ROLES` | No | Custom-claim roles allowed on operator endpoints (default `operator,supervisor,admin`) |
 | `ZONE_EDITOR_ROLES` | No | Roles allowed to create or change zones (default `supervisor,admin`); each must also be in `OPERATOR_ROLES` |
-| `FACE_MODEL_DIR` | No | Folder with `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` (OpenCV Zoo; not in the repo). Unset: Registered People works without face matching, and enrolling a photo answers `503` |
+| `FACE_MODEL_DIR` | No | Folder with `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` (OpenCV Zoo; never in the repo). The Docker image downloads both at build time, checks their SHA-256 and sets this to `/opt/face-models`. Unset: Registered People works without face matching, and enrolling a photo answers `503` |
+| `PEOPLE_TEST_IDENTITIES_ONLY` | No | Default `true`: only people marked as authorised test identities can be registered. Keep it on until real enrolment is approved (decisions O19) |
 | `CORS_ORIGINS` | No | Allowed frontend origins (default `http://localhost:3000`) |
 | `VAPID_PRIVATE_KEY` | No | Turns on phone and laptop notifications. Make one with `scripts/make_push_key.py`. A secret; empty means off |
 | `VAPID_SUBJECT` | No | Contact address push services see, `https://` or `mailto:` (default: the website) |

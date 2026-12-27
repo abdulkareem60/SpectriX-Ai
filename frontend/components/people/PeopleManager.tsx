@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Loader, UserPlus, X } from "lucide-react";
+import { Camera, CheckCircle2, Circle, FlaskConical, Info, Loader, UserPlus, X } from "lucide-react";
 import { useAuth } from "../AuthProvider";
 import ConfirmDialog from "../console/ConfirmDialog";
 import { card, cardTitle } from "../insights/InsightsControls";
@@ -9,11 +9,11 @@ import Select from "../Select";
 import StatePanel, { quietButton, solidButton } from "../StatePanel";
 import PermissionDialog from "./PermissionDialog";
 import PrivateImage from "./PrivateImage";
-import RegisterDialog, { NOTICE } from "./RegisterDialog";
-import { deletePerson, enrolFace, enrolledFaceImage, getSite, giveConsent, listPeople, peopleAudit, removeFace, revokePermission, saveSite, toApiError } from "@/lib/api";
+import RegisterDialog from "./RegisterDialog";
+import { deletePerson, enrolFace, enrolledFaceImage, getSite, listPeople, peopleAudit, removeFace, revokePermission, saveSite, toApiError } from "@/lib/api";
 import { cameraName, MONITORED_CAMERA, zoneName } from "@/lib/cameras";
 import { LIVE_CAMERAS } from "@/lib/liveControl";
-import { NOTICE_VERSION, peopleError, type PermissionState, permissionState, ROLE_LABEL, scheduleText, siteTime } from "@/lib/people";
+import { MEASURED_RATE, peopleError, type PermissionState, permissionState, ROLE_LABEL, scheduleText, siteTime } from "@/lib/people";
 import { useNow } from "@/lib/time";
 import type { AuditEntry, Permission, Person, Site } from "@/types/people";
 
@@ -94,14 +94,13 @@ export default function PeopleManager() {
   if (!people || !site) return <p className="mt-6 flex items-center gap-2.5 text-[13px] text-ui-muted" role="status"><Loader size={18} className="animate-spin" /> Loading…</p>;
 
   const tz = site.time_zone;
-  const active = people.filter((p) => p.status === "active");
-  const deleted = people.length - active.length;
+  const active = people.filter((p) => p.status === "active" && !p.legacy);
+  const legacy = people.filter((p) => p.status === "active" && p.legacy);
+  const deleted = people.filter((p) => p.status === "deleted").length;
 
   return (
     <>
-      <p className="mt-5 max-w-3xl rounded-md bg-ui-control px-3.5 py-2.5 text-xs leading-[18px] text-ui-muted">
-        Every restricted-zone entry raises an alert, whoever it is. When the camera sees the person’s face clearly, it is compared with the faces enrolled here, and the alert says who it was and whether they were allowed there at that time. Most ceiling cameras see faces too small to compare; then the alert says so. This list belongs to this browser only.
-      </p>
+      <ModeBanner site={site} />
 
       <section className={`${card} mt-6 flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5`} data-testid="site-settings">
         <div>
@@ -123,39 +122,54 @@ export default function PeopleManager() {
         <ul className="mt-4 divide-y divide-ui-line">
           {active.map((p) => (
             <li key={p.person_id} className="py-5 first:pt-1 last:pb-1" data-testid="person">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="break-words text-[15px] font-semibold">
-                    {p.display_name} {p.role && <span className="ml-1.5 rounded bg-ui-control px-1.5 py-0.5 text-[11px] font-medium text-ui-muted">{ROLE_LABEL[p.role]}</span>}
-                  </h3>
-                  <p className="mt-1 text-xs leading-[18px] text-ui-muted">
-                    {p.face_consent ? `Agreed to face matching ${siteTime(p.consent_given_at, tz)}` : "Agreed only to the retired QR-card pilot. Record their consent before enrolling a face."}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 sm:flex-1">
+                  <h3 className="break-words text-[15px] font-semibold">{p.display_name}</h3>
+                  <p className="mt-1 flex flex-wrap gap-1.5">
+                    {p.role && <span className="rounded bg-ui-control px-1.5 py-0.5 text-[11px] font-medium text-ui-muted">{ROLE_LABEL[p.role]}</span>}
+                    {p.test_identity && <span className="rounded border border-ui-line px-1.5 py-0.5 text-[11px] font-medium text-ui-muted">Test identity</span>}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {!p.face_consent && (
-                    <button type="button" disabled={busy} className={quietButton} onClick={() => setAsk({ title: `Consent from ${p.display_name}`, body: `Read this to them first. ${NOTICE.join(" ")} Record only if they agreed in person and are 18 or older.`, confirm: "They agreed", go: (t) => giveConsent(t, p.person_id, NOTICE_VERSION) })}>
-                      Record consent
-                    </button>
-                  )}
+                <div className="flex shrink-0 flex-wrap gap-2">
                   <button type="button" disabled={busy || !CAMERAS.length} className={quietButton} onClick={() => setPermitting(p)}>Give permission</button>
                   <button
                     type="button"
                     disabled={busy}
                     className={`${quietButton} text-ui-danger-text!`}
-                    onClick={() => setAsk({ title: `Delete ${p.display_name}?`, body: "Their name, role, face templates, face photos and permissions are erased. This can’t be undone. Past alerts and their snapshots stay; matches to them will show no name.", confirm: "Delete", go: (t) => deletePerson(t, p.person_id) })}
+                    onClick={() => setAsk({ title: `Delete ${p.display_name}?`, body: "Their name, role, face templates, face photos and permissions are erased. This can’t be undone. Past alerts and their snapshots stay; likely matches to them will show no name.", confirm: "Delete", go: (t) => deletePerson(t, p.person_id) })}
                   >
                     Delete
                   </button>
                 </div>
               </div>
-              {p.face_consent && <Faces person={p} busy={busy} onRun={run} onRemove={(faceId) => setAsk({ title: "Remove this face photo?", body: "Its template is erased too.", confirm: "Remove", go: (t) => removeFace(t, p.person_id, faceId) })} />}
-              <Permissions items={p.permissions} now={now ?? 0} tz={tz} busy={busy} onRevoke={(id) => setAsk({ title: "Revoke this permission?", body: "Recognised entries from now on are flagged as not authorised.", confirm: "Revoke", go: (t) => revokePermission(t, p.person_id, id) })} />
+              <Readiness person={p} now={now ?? 0} tz={tz} />
+              <Faces person={p} available={site.face_matching} busy={busy} onRun={run} onRemove={(faceId) => setAsk({ title: "Remove this face photo?", body: "Its template is erased too.", confirm: "Remove", go: (t) => removeFace(t, p.person_id, faceId) })} />
+              <Permissions items={p.permissions} now={now ?? 0} tz={tz} busy={busy} onRevoke={(id) => setAsk({ title: "Revoke this permission?", body: "Likely matches from now on are flagged as not authorised.", confirm: "Revoke", go: (t) => revokePermission(t, p.person_id, id) })} />
             </li>
           ))}
         </ul>
         {deleted > 0 && <p className="mt-4 text-xs text-ui-muted">{deleted} {deleted === 1 ? "person was" : "people were"} deleted. Their details were erased.</p>}
       </section>
+
+      {legacy.length > 0 && (
+        <section className={`${card} mt-5 p-4 sm:p-5`} aria-labelledby="legacy-list" data-testid="legacy-records">
+          <h2 id="legacy-list" className={cardTitle}>Retired QR-pilot records</h2>
+          <p className="mt-1.5 max-w-2xl text-xs leading-[18px] text-ui-muted">
+            Kept unchanged so past incidents keep their notes. Names are not shown, the cards no longer work, and these records are never used for face matching. Delete one when it is no longer needed.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {legacy.map((p) => (
+              <li key={p.person_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-ui-control px-3.5 py-2 text-xs">
+                <span>Registered {siteTime(p.created_at, tz)}</span>
+                <span className="text-ui-muted">{p.legacy_card ? "card issued" : "no card"} · {p.permissions.length} {p.permissions.length === 1 ? "permission" : "permissions"}</span>
+                <button type="button" disabled={busy} onClick={() => setAsk({ title: "Delete this QR-pilot record?", body: "The stored name, card and permissions are erased. Past incidents and their snapshots stay.", confirm: "Delete", go: (t) => deletePerson(t, p.person_id) })} className="ml-auto h-9 rounded-md px-2 font-medium text-ui-danger-text underline-offset-4 hover:underline">
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className={`${card} mt-5 p-4 sm:p-5`} aria-labelledby="people-audit" data-testid="people-audit">
         <h2 id="people-audit" className={cardTitle}>Changes</h2>
@@ -176,6 +190,7 @@ export default function PeopleManager() {
       </section>
 
       <RegisterDialog
+        testOnly={site.test_identities_only}
         open={registering}
         onClose={() => setRegistering(false)}
         onRegistered={() => {
@@ -211,8 +226,11 @@ export default function PeopleManager() {
   );
 }
 
-function Faces({ person, busy, onRun, onRemove }: { person: Person; busy: boolean; onRun: (go: (token: string) => Promise<unknown>) => Promise<void>; onRemove: (faceId: string) => void }) {
+function Faces({ person, available, busy, onRun, onRemove }: { person: Person; available: boolean; busy: boolean; onRun: (go: (token: string) => Promise<unknown>) => Promise<void>; onRemove: (faceId: string) => void }) {
   const file = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!available && !person.faces.length)
+    return <p className="mt-3 text-xs text-ui-muted">Face photos can’t be added: face matching isn’t set up on this server. Zone alerts work as usual.</p>;
   return (
     <div className="mt-3" data-testid="faces">
       <div className="flex flex-wrap items-center gap-2">
@@ -224,9 +242,9 @@ function Faces({ person, busy, onRun, onRemove }: { person: Person; busy: boolea
             </button>
           </span>
         ))}
-        {person.faces.length < MAX_FACES && (
-          <button type="button" disabled={busy} onClick={() => file.current?.click()} className={`${quietButton} h-16!`} data-testid="enrol-face">
-            <Camera size={15} /> Add face photo
+        {person.faces.length < MAX_FACES && available && (
+          <button type="button" disabled={busy} aria-describedby={`face-help-${person.person_id}`} onClick={() => file.current?.click()} className={`${quietButton} h-16!`} data-testid="enrol-face">
+            <Camera size={15} aria-hidden="true" /> {busy ? "Checking…" : "Add face photo"}
           </button>
         )}
         <input
@@ -237,14 +255,59 @@ function Faces({ person, busy, onRun, onRemove }: { person: Person; busy: boolea
           onChange={(e) => {
             const photo = e.target.files?.[0];
             e.target.value = "";
-            if (photo) void onRun((t) => enrolFace(t, person.person_id, photo));
+            setProblem(null);
+            if (!photo) return;
+            if (!["image/jpeg", "image/png"].includes(photo.type)) return setProblem("Choose a JPEG or PNG photo.");
+            if (photo.size > 5_000_000) return setProblem("The photo is larger than 5 MB. Use a smaller copy.");
+            void onRun((t) => enrolFace(t, person.person_id, photo));
           }}
         />
       </div>
-      <p className="mt-1.5 text-xs text-ui-muted">
-        {person.faces.length ? `${person.faces.length} of ${MAX_FACES} photos.` : "No face enrolled: their entries cannot be recognised."} Use a sharp, front-facing photo of them alone, face at least 80 px wide. Two or three photos in different light work better than one.
+      {problem && <p role="alert" className="mt-1.5 text-xs text-ui-danger-text">{problem}</p>}
+      <p id={`face-help-${person.person_id}`} className="mt-1.5 text-xs text-ui-muted">
+        A sharp, front-facing photo of them alone, face at least 80 px wide; JPEG or PNG up to 5 MB. Two or three photos in different light work better than one. Photos of the wrong person are refused if they match someone else.
       </p>
     </div>
+  );
+}
+
+function ModeBanner({ site }: { site: Site }) {
+  return (
+    <div className="mt-5 max-w-3xl space-y-2" data-testid="people-mode">
+      {site.test_identities_only && (
+        <p className="flex items-start gap-2 rounded-md bg-ui-warn-bg px-3.5 py-2.5 text-xs leading-[18px] text-ui-warn">
+          <FlaskConical size={15} aria-hidden="true" className="mt-px shrink-0" />
+          <span><strong className="font-semibold">Test mode.</strong> Register only authorised test identities with test photos. Do not enrol real people on this server.</span>
+        </p>
+      )}
+      <p className="flex items-start gap-2 rounded-md bg-ui-control px-3.5 py-2.5 text-xs leading-[18px] text-ui-muted">
+        <Info size={15} aria-hidden="true" className="mt-px shrink-0" />
+        <span>
+          Every restricted-zone entry raises an alert, whoever it is. {site.face_matching ? "When the camera sees a face clearly, it is compared with the photos enrolled here, and the alert gets a note: likely match, unclear match, unknown face or no face evidence." : "Face matching isn’t set up on this server, so alerts get no face notes."} {MEASURED_RATE} This list belongs to this browser only.
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** Three steps before someone's entries can be checked: consent, a face photo, a permission. */
+function Readiness({ person, now, tz }: { person: Person; now: number; tz: string }) {
+  const live = person.permissions.filter((p) => { const s = permissionState(p, now); return s === "active" || s === "upcoming"; }).length;
+  const steps = [
+    { done: person.face_consent, text: person.face_consent ? `Consent recorded ${siteTime(person.consent_given_at, tz)}` : "No consent to face matching" },
+    { done: person.faces.length > 0, text: person.faces.length ? `${person.faces.length} of ${MAX_FACES} face photos` : "Add a face photo" },
+    { done: live > 0, text: live ? `${live} current ${live === 1 ? "permission" : "permissions"}` : "No current permission: a likely match is flagged as not authorised" },
+  ];
+  return (
+    <ol className="mt-3 flex flex-col gap-1 text-xs sm:flex-row sm:flex-wrap sm:gap-x-5" aria-label="Setup">
+      {steps.map((s, i) => (
+        <li key={i} className={`flex items-center gap-1.5 ${s.done ? "text-ui-text" : "text-ui-muted"}`}>
+          {s.done ? <CheckCircle2 size={14} aria-hidden="true" className="text-ui-ok" /> : <Circle size={14} aria-hidden="true" />}
+          <span className="sr-only">{s.done ? "Done: " : "To do: "}</span>
+          {s.text}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -257,7 +320,7 @@ function faceLoader(personId: string, faceId: string) {
 }
 
 function Permissions({ items, now, tz, busy, onRevoke }: { items: Permission[]; now: number; tz: string; busy: boolean; onRevoke: (id: string) => void }) {
-  if (!items.length) return <p className="mt-3 text-xs text-ui-muted">No permission yet. A recognised entry is flagged as not authorised.</p>;
+  if (!items.length) return null;
   return (
     <ul className="mt-3 space-y-2">
       {items.map((p) => {

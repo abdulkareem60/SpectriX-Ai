@@ -284,10 +284,8 @@ export async function listPeople(token: string): Promise<Person[]> {
 }
 const person = (id: string, path = "") => `/v1/people/${encodeURIComponent(id)}${path}`;
 const CONSENT = { adult: true, consent: true };
-export const registerPerson = (token: string, display_name: string, role: Role, notice_version: string) =>
-  request("/v1/people", { token, method: "POST", json: { display_name, role, notice_version, ...CONSENT } }) as Promise<Person>;
-export const giveConsent = (token: string, id: string, notice_version: string) =>
-  request(person(id, "/consent"), { token, method: "POST", json: { notice_version, ...CONSENT } }) as Promise<Person>;
+export const registerPerson = (token: string, display_name: string, role: Role, notice_version: string, test_identity: boolean) =>
+  request("/v1/people", { token, method: "POST", json: { display_name, role, notice_version, test_identity, ...CONSENT } }) as Promise<Person>;
 export const deletePerson = (token: string, id: string) => request(person(id), { token, method: "DELETE" }) as Promise<Person>;
 /** One photo of the person alone, facing the camera. The API finds the face and keeps a template, not the photo. */
 export const enrolFace = (token: string, id: string, photo: Blob) => request(person(id, "/faces"), { token, method: "POST", body: photo }) as Promise<FaceTemplate>;

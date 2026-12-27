@@ -152,7 +152,7 @@ export default function PlatformPage() {
                   "One snapshot saved with every incident",
                   "Zone changes applied without restarting",
                   "PDF and Excel incident exports",
-                  "No face recognition, no video archive",
+                  "No face recognition by default, no video archive",
                   "Written pass criteria for every pilot",
                 ]}
               />

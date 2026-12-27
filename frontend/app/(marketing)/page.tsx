@@ -37,7 +37,7 @@ const faqs = [
   },
   {
     q: "Does SpectriX AI recognise faces or identify people?",
-    a: "No. It detects that a person is present and where they are in the picture. It does not recognise faces, read badges or work out who someone is.",
+    a: "Not by default. It detects that a person is present and where they are in the picture. An optional face check for consenting, enrolled staff and contractors is in development and is tested only with test identities: in testing it recognised 1 of 6 entries by enrolled people. It never names someone it cannot match, never changes an alert, and does not read badges.",
   },
   {
     q: "Is video recorded?",
@@ -82,7 +82,7 @@ const cameraRows: { icon: typeof Camera; name: string; how: string; status: "Ear
 ];
 
 const trust = [
-  { icon: EyeOff, title: "No face recognition", body: "It finds people, not identities. Nobody is named or matched." },
+  { icon: EyeOff, title: "No face recognition by default", body: "It finds people, not identities. An optional face check for enrolled staff is in development and tested only with test identities." },
   { icon: Camera, title: "No video archive", body: "One snapshot per alert is kept. Live video is analysed and not stored." },
   { icon: ShieldCheck, title: "Separated per browser profile", body: "Each monitoring setup keeps its own data; operators sign in to see records." },
   { icon: UserCheck, title: "A person decides", body: "Alerts say “possible event, needs review”. Nothing is acted on automatically." },

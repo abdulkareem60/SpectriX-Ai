@@ -14,6 +14,12 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
 
+# Registered People face models (OpenCV Zoo YuNet + SFace, ~39 MB), fetched at build time and checked by SHA-256; never
+# in Git. FACE_MODEL_DIR points at them; unset it on the host to turn face matching off (alerts are unaffected).
+COPY docker/fetch_face_models.py /tmp/fetch_face_models.py
+RUN python /tmp/fetch_face_models.py /opt/face-models && rm /tmp/fetch_face_models.py
+ENV FACE_MODEL_DIR=/opt/face-models
+
 COPY app ./app
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 

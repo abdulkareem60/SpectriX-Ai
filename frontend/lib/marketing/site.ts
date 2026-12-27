@@ -64,6 +64,13 @@ export const capabilities: Capability[] = [
     summary: "Alert when someone crosses a line you draw, in the direction you choose.",
   },
   {
+    slug: "registered-staff-check",
+    name: "Registered staff face check",
+    group: "Security and safety",
+    status: "In development",
+    summary: "Optional and off unless you enrol people. When the zone camera sees a clear face, it compares it with photos of consenting staff and contractors and notes a likely match and whether they were authorised there. Tested with test identities only; in testing it recognised 1 of 6 entries by enrolled people. Never names someone it cannot match and never changes the alert.",
+  },
+  {
     slug: "people-counting",
     name: "People count",
     group: "Operations",

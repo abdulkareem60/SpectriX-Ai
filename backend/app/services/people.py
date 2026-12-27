@@ -30,7 +30,6 @@ from ..schemas.people import (
     NOTICE_VERSION,
     AuditEntry,
     Candidate,
-    ConsentRequest,
     EntryIdentity,
     FaceSample,
     FaceTemplate,
@@ -146,8 +145,9 @@ def decide(samples: list[FaceSample], gallery: dict[str, list[list[float]]]) -> 
 
 class PeopleService:
     def __init__(self, store: DocumentStore, zones: ZoneRepository, incidents: IncidentRepository, faces: FaceEngine | None = None,
-                 clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC), test_identities_only: bool = True) -> None:
         self._db, self._zones, self._incidents, self._faces, self._clock = store, zones, incidents, faces, clock
+        self._test_only = test_identities_only
 
     def _audit(self, owner: str, browser: str, action: str, target: str) -> None:
         """Who changed what: the browser, not a person, because the login is shared. Never a name."""
@@ -161,20 +161,22 @@ class PeopleService:
     # ------------------------------------------------------------ site
     def site(self, owner: str) -> Site:
         doc = self._db.get(owner, SITE, "current")
-        return Site.model_validate(doc) if doc else Site(time_zone=DEFAULT_TIME_ZONE)
+        site = Site.model_validate(doc) if doc else Site(time_zone=DEFAULT_TIME_ZONE)
+        return site.model_copy(update={"face_matching": self._faces is not None, "test_identities_only": self._test_only})
 
     def save_site(self, owner: str, browser: str, body: SiteSave) -> Site:
-        site = Site(time_zone=body.time_zone, updated_at=self._clock())
-        self._db.set(owner, SITE, "current", site.model_dump())
+        self._db.set(owner, SITE, "current", {"time_zone": body.time_zone, "updated_at": self._clock()})
         self._audit(owner, browser, "site_time_zone_set", body.time_zone)
-        return site
+        return self.site(owner)
 
     # ------------------------------------------------------------ people
     @staticmethod
     def _read_person(doc: dict[str, Any], faces: list[dict[str, Any]]) -> PersonDetail:
         legacy_status = doc.get("status") == "withdrawn"
+        legacy = doc.get("role") is None  # the retired QR pilot had no roles; its names are never shown again
         return PersonDetail(
-            person_id=doc["person_id"], display_name=doc.get("display_name"), role=doc.get("role"),
+            person_id=doc["person_id"], display_name=None if legacy else doc.get("display_name"), role=doc.get("role"),
+            legacy=legacy, test_identity=bool(doc.get("test_identity")),
             status="deleted" if legacy_status or doc.get("status") == "deleted" else "active",
             consent_notice_version=doc["consent_notice_version"], consent_given_at=doc["consent_given_at"], created_at=doc["created_at"],
             deleted_at=doc.get("deleted_at") or doc.get("withdrawn_at"), legacy_card=doc.get("card_issued_at") is not None or doc.get("legacy_card", False),
@@ -217,20 +219,14 @@ class PeopleService:
     def register(self, owner: str, browser: str, body: PersonCreate) -> PersonDetail:
         if sum(d.get("status") == "active" for d in self._db.find(owner, PEOPLE)) >= MAX_PEOPLE:
             raise ApiError(409, "too_many_people", f"The pilot is limited to {MAX_PEOPLE} people.")
+        if self._test_only and not body.test_identity:
+            raise ApiError(422, "test_identities_only", "This server accepts only authorised test identities. Do not enrol real people here.")
         now = self._clock()
         doc = {"person_id": "per_" + secrets.token_hex(12), "display_name": body.display_name, "role": body.role, "status": "active",
-               "consent_notice_version": body.notice_version, "consent_given_at": now, "created_at": now}
+               "consent_notice_version": body.notice_version, "consent_given_at": now, "created_at": now, "test_identity": body.test_identity}
         self._db.create(owner, PEOPLE, doc["person_id"], doc)
         self._audit(owner, browser, "person_registered", doc["person_id"])
         return self._read_person(doc, [])
-
-    def consent(self, owner: str, browser: str, person_id: str, body: ConsentRequest) -> PersonDetail:
-        person = self._active(owner, person_id)
-        doc = self._db.get(owner, PEOPLE, person_id) or {}
-        doc = {**doc, "consent_notice_version": body.notice_version, "consent_given_at": self._clock()}
-        self._db.set(owner, PEOPLE, person_id, doc)
-        self._audit(owner, browser, "face_consent_given", person_id)
-        return self._read_person(doc, [f.model_dump() for f in person.faces])
 
     def delete(self, owner: str, browser: str, person_id: str) -> PersonDetail:
         """Erases the name, role, face templates, permissions and any old QR card. The ID stays, so past incidents say
@@ -254,8 +250,8 @@ class PeopleService:
     # ------------------------------------------------------------ faces
     def enrol(self, owner: str, browser: str, person_id: str, image: bytes) -> FaceTemplate:
         person = self._active(owner, person_id)
-        if not person.face_consent:
-            raise ApiError(409, "consent_needed", "This person agreed only to the retired QR pilot. Record their consent to face matching first.")
+        if person.legacy or not person.face_consent:
+            raise ApiError(409, "legacy_record", "This record is from the retired QR pilot. Register the person again if they agree to face matching.")
         if self._faces is None:
             raise ApiError(503, "face_matching_unavailable", "Face matching is not set up on this server.")
         if len(person.faces) >= MAX_FACES:
@@ -426,7 +422,8 @@ class PeopleService:
                                          "policy_exception": note.permission is not None and note.permission != "authorised"})
             if person.get("status") != "active":
                 return out.model_copy(update={"reason": "person_deleted"})
-            return out.model_copy(update={"person_name": person.get("display_name"), "person_role": person.get("role")})
+            return out.model_copy(update={"person_name": person.get("display_name"), "person_role": person.get("role"),
+                                          "person_test_identity": bool(person.get("test_identity"))})
         if detail and out.status == "uncertain":
             cand_id = note.candidate_id or note.person_id
             cand = people.get(cand_id or "")

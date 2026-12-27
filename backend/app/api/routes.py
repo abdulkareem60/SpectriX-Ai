@@ -68,7 +68,6 @@ from ..schemas.incidents import (
 from ..schemas.live import DetectionFrame, LiveVideo
 from ..schemas.people import (
     AuditList,
-    ConsentRequest,
     FaceTemplate,
     IdentityList,
     IdentityReport,
@@ -588,12 +587,6 @@ def list_people(_: ZoneEditor, browser: Browser, people: People) -> PeopleList:
 def register_person(body: PersonCreate, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
     """Register an adult who agreed, in person, to the face-matching notice. This gives no permission."""
     return people.register(browser.owner_id, browser.browser_id, body)
-
-
-@v1.post("/people/{person_id}/consent", tags=["people"], response_model=PersonDetail)
-def give_consent(person_id: PersonId, body: ConsentRequest, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
-    """Record consent to face matching for someone registered under the retired QR pilot."""
-    return people.consent(browser.owner_id, browser.browser_id, person_id, body)
 
 
 @v1.delete("/people/{person_id}", tags=["people"], response_model=PersonDetail)

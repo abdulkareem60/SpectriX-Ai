@@ -9,6 +9,7 @@ import { NOTICE_VERSION, peopleError, ROLE_LABEL } from "@/lib/people";
 import type { Person, Role } from "@/types/people";
 
 interface Props {
+  testOnly: boolean;
   open: boolean;
   onClose: () => void;
   onRegistered: (p: Person) => void;
@@ -25,18 +26,19 @@ export default function RegisterDialog(p: Props) {
 // Changing this text means a new NOTICE_VERSION here and in backend/app/schemas/people.py.
 export const NOTICE = [
   "SpectriX Ai will keep your name, your role, where and when you are allowed, and face templates made from up to five photos of you. A template is a list of numbers used to compare faces; the photos themselves are kept small, only so an operator can check a match.",
-  "When someone enters a restricted zone, the normal alert is always sent, with a snapshot. If the camera sees that person’s face clearly, it is compared with the registered faces. A clear match shows your name and whether you were allowed there at that time. Otherwise the alert says unknown or uncertain, and no name is shown.",
-  "Face matching can be wrong, especially on small or turned faces. An operator checks before acting on it.",
+  "When someone enters a restricted zone, the normal alert is always sent, with a snapshot. If the camera sees that person’s face clearly, it is compared with the registered faces. A likely match shows your name and whether you were allowed there at that time, for an operator to check. Otherwise the alert says unclear match, unknown face or no face evidence, and no name is shown.",
+  "Face matching can be wrong, especially on small or turned faces, and it often misses people. An operator checks before acting on it.",
   "Only this browser’s supervisors and administrators can see and change this. People who run the system’s database can also see it.",
   "Joining is voluntary and is not a condition of your work. You can ask to be deleted at any time: your name, face templates, photos and permissions are then erased. Past alerts and their snapshots stay.",
 ];
 
-function Form({ onClose, onRegistered }: Props) {
+function Form({ testOnly, onClose, onRegistered }: Props) {
   const { getToken } = useAuth();
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("staff");
   const [adult, setAdult] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [test, setTest] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,7 +47,7 @@ function Form({ onClose, onRegistered }: Props) {
     setBusy(true);
     setError(null);
     try {
-      onRegistered(await registerPerson(await getToken(), name.trim(), role, NOTICE_VERSION));
+      onRegistered(await registerPerson(await getToken(), name.trim(), role, NOTICE_VERSION, test));
     } catch (err) {
       setError(`The person wasn’t registered. ${peopleError(err)}`);
       setBusy(false);
@@ -53,7 +55,7 @@ function Form({ onClose, onRegistered }: Props) {
   };
   const check = "mt-3 flex cursor-pointer items-start gap-3 text-[13px] leading-5";
   return (
-    <form onSubmit={submit} className="relative p-5" data-testid="register-form">
+    <form onSubmit={submit} className="relative max-h-[90dvh] overflow-y-auto p-5" data-testid="register-form">
       <CloseButton onClick={onClose} />
       <h2 className="pr-14 text-[21px] font-semibold leading-[30px]">Register a person</h2>
       <label className="mt-4 block text-[13px] font-medium">
@@ -85,10 +87,16 @@ function Form({ onClose, onRegistered }: Props) {
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-current" />
         They heard or read this notice and agreed in person to face matching.
       </label>
+      {testOnly && (
+        <label className={`${check} rounded-md bg-ui-warn-bg p-3 text-ui-warn`}>
+          <input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-current" />
+          This is an authorised test identity with test photos, not a real person being monitored. (This server is in test mode.)
+        </label>
+      )}
       {error && <p role="alert" className="mt-3 text-xs text-ui-danger-text">{error}</p>}
       <div className="mt-6 flex justify-end gap-2.5">
         <button type="button" onClick={onClose} className={quietButton}>Cancel</button>
-        <button type="submit" disabled={busy || !name.trim() || !adult || !consent} className={solidButton}>{busy ? "Registering…" : "Register"}</button>
+        <button type="submit" disabled={busy || !name.trim() || !adult || !consent || (testOnly && !test)} className={solidButton}>{busy ? "Registering…" : "Register"}</button>
       </div>
     </form>
   );

@@ -83,7 +83,7 @@ def site(client, faces):
 
 
 def register(client, name="Test Person One", role="contractor", who=A) -> str:
-    r = client.post("/v1/people", json={"display_name": name, "role": role, "adult": True, "consent": True, "notice_version": NOTICE_VERSION}, headers=who)
+    r = client.post("/v1/people", json={"display_name": name, "role": role, "adult": True, "consent": True, "notice_version": NOTICE_VERSION, "test_identity": True}, headers=who)
     assert r.status_code == 201, r.text
     return r.json()["person_id"]
 
@@ -207,7 +207,7 @@ def test_decide_names_only_clear_agreeing_evidence() -> None:
 
 # ---------------------------------------------------------------- registration, consent, enrolment
 def test_register_needs_role_consent_and_the_current_notice(site) -> None:
-    body = {"display_name": "X", "adult": True, "consent": True, "notice_version": NOTICE_VERSION}
+    body = {"display_name": "X", "adult": True, "consent": True, "notice_version": NOTICE_VERSION, "test_identity": True}
     assert site.post("/v1/people", json=body, headers=A).status_code == 422  # no role
     assert site.post("/v1/people", json=body | {"role": "staff", "notice_version": "2026-12-24"}, headers=A).status_code == 422
     assert site.post("/v1/people", json=body | {"role": "staff", "consent": False}, headers=A).status_code == 422
@@ -406,12 +406,11 @@ def test_legacy_qr_records_are_kept_and_never_shown_as_identity(site, app) -> No
                                                            "zone_id": ZONE, "valid_from": t - timedelta(hours=1), "valid_to": t + timedelta(hours=1), "created_at": t - timedelta(hours=2)})
     store.create(owner, "incident_identity", incident, {"incident_id": incident, "entries": {"e1": {"status": "valid_permission"}}, "review": None})
     legacy = next(p for p in site.get("/v1/people", headers=A).json()["items"] if p["person_id"] == "per_" + "a" * 24)
-    assert (legacy["role"], legacy["legacy_card"], legacy["face_consent"]) == (None, True, False)
+    assert (legacy["role"], legacy["legacy"], legacy["legacy_card"], legacy["display_name"]) == (None, True, True, None)  # the old name is not shown
+    assert "Legacy Person" not in site.get("/v1/people", headers=A).text
     assert legacy["permissions"][0]["legacy"] is True and legacy["permissions"][0]["days"] == [0, 1, 2, 3, 4, 5, 6]
-    assert enrol(site, legacy["person_id"], face_of(3)).json()["error"]["code"] == "consent_needed"
-    consent = {"adult": True, "consent": True, "notice_version": NOTICE_VERSION}
-    assert site.post(f"/v1/people/{legacy['person_id']}/consent", json=consent, headers=A).status_code == 200
-    assert enrol(site, legacy["person_id"], face_of(3)).status_code == 201
+    assert enrol(site, legacy["person_id"], face_of(3)).json()["error"]["code"] == "legacy_record"  # cannot be turned into a face record
+    assert site.post(f"/v1/people/{legacy['person_id']}/consent", json={}, headers=A).status_code in (404, 405)
     note = identity(site, incident)
     assert (note["evidence"], note["status"], note["person_name"]) == ("legacy_qr", "no_evidence", None)
     assert store.get(owner, "cards", "anything") is None and store.get(owner, "incident_identity", incident) is not None
@@ -427,3 +426,13 @@ def test_the_worker_looks_for_faces_only_when_someone_is_enrolled(site) -> None:
     assert setting()["enabled"] is True
     site.delete(f"/v1/people/{person}", headers=A)
     assert setting()["enabled"] is False
+
+
+def test_test_only_mode_accepts_only_authorised_test_identities(site) -> None:
+    body = {"display_name": "Real Person", "role": "staff", "adult": True, "consent": True, "notice_version": NOTICE_VERSION}
+    r = site.post("/v1/people", json=body, headers=A)
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "test_identities_only")
+    person = register(site)
+    assert next(p for p in site.get("/v1/people", headers=A).json()["items"] if p["person_id"] == person)["test_identity"] is True
+    s = site.get("/v1/people/site", headers=A).json()
+    assert (s["test_identities_only"], s["face_matching"]) == (True, True)

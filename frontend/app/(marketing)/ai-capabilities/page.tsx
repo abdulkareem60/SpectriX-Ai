@@ -29,7 +29,7 @@ const rule = [
 ];
 
 const notBuilt = [
-  "Recognise faces or work out who someone is",
+  "Recognise visitors or the public: the face check in development only compares with enrolled, consenting staff",
   "Record or archive video: one snapshot is kept per alert",
   "Act on its own: every alert goes to a person to review",
   "Connect to CCTV recorders yet: RTSP and ONVIF are planned",

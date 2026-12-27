@@ -10,6 +10,8 @@ export type Verdict = "same_person" | "different_person" | "cannot_tell";
 export interface Site {
   time_zone: string;
   updated_at: string | null;
+  face_matching: boolean; // the server has the face models
+  test_identities_only: boolean; // staging: only authorised test identities can be registered
 }
 
 export interface FaceTemplate {
@@ -51,6 +53,8 @@ export interface Person {
   faces: FaceTemplate[];
   legacy_card: boolean;
   face_consent: boolean; // false: agreed only to the retired QR pilot
+  legacy: boolean; // a retired QR-pilot record: no name shown, can only be deleted
+  test_identity: boolean;
   permissions: Permission[];
 }
 
@@ -69,6 +73,7 @@ export interface IncidentIdentity {
   person_id: string | null;
   person_name: string | null;
   person_role: Role | null;
+  person_test_identity: boolean;
   permission: PermissionResult | null;
   policy_exception: boolean;
   score: number | null;

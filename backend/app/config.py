@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # Registered People face matching: a folder with the YuNet and SFace ONNX files (not in the repository; see
     # app/services/faces.py). Empty: enrolment is off, and every alert still works.
     face_model_dir: str = ""
+    # Only people marked as authorised test identities can be registered (true until real enrolment is approved:
+    # consent text, DPIA, accuracy at the real camera). Set PEOPLE_TEST_IDENTITIES_ONLY=false to lift it.
+    people_test_identities_only: bool = True
 
     # Reject events whose occurred_at is further in the future than this (clock-skew allowance).
     max_future_skew_seconds: int = Field(default=300, ge=0)

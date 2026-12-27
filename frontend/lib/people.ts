@@ -12,16 +12,31 @@ export const NOTICE_VERSION = "2026-12-27"; // must match backend/app/schemas/pe
 export const ROLE_LABEL: Record<Role, string> = { staff: "Staff", contractor: "Contractor" };
 export const DAY_LABEL = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** Short words for lists. Never a name: lists can be seen over a shoulder. */
-export function identityLabel(i: IncidentIdentity): string {
-  if (i.status === "identified") return i.policy_exception ? "Not authorised" : i.permission === "authorised" ? "Authorised" : "Registered person";
-  return IDENTITY_LABEL[i.status];
+/** Measured on test footage (docs/requirements.md §9). Shown wherever a match is shown, until a real-camera test replaces it. */
+export const MEASURED_RATE = "In testing, automatic face matching recognised 1 of 6 entries by enrolled people. Treat every match as a lead to check, not proof.";
+
+export type IdentityTone = "likely" | "exception" | "unclear" | "unknown" | "none" | "rejected";
+export interface IdentityTag {
+  label: string;
+  tone: IdentityTone;
 }
+
+/** The words for lists and badges. A machine match is "likely", never certain; never a name (lists can be seen over a shoulder). */
+export function identityTag(i: IncidentIdentity): IdentityTag {
+  if (i.evidence === "legacy_qr") return { label: "Retired QR note", tone: "none" };
+  if (i.reason === "operator_rejected") return { label: "Match rejected", tone: "rejected" };
+  if (i.status === "identified") {
+    if (i.policy_exception) return { label: "Likely match · not authorised", tone: "exception" };
+    return { label: i.permission === "authorised" ? "Likely match · authorised" : "Likely match", tone: "likely" };
+  }
+  return { label: IDENTITY_LABEL[i.status], tone: i.status === "uncertain" ? "unclear" : i.status === "unknown" ? "unknown" : "none" };
+}
+export const identityLabel = (i: IncidentIdentity): string => identityTag(i).label;
 export const IDENTITY_LABEL: Record<IdentityStatus, string> = {
-  identified: "Registered person",
-  uncertain: "Uncertain match",
-  unknown: "Unknown person",
-  no_evidence: "Not identified",
+  identified: "Likely match",
+  uncertain: "Unclear match",
+  unknown: "Unknown face",
+  no_evidence: "No face evidence",
 };
 
 export const PERMISSION_TEXT: Record<PermissionResult, string> = {
@@ -40,7 +55,7 @@ const REASON_TEXT: Record<string, string> = {
   close_to_another_person: "The face resembles two registered people about equally.",
   one_sample: "Only one view of the face was clear, so a stricter match is needed and it was not reached.",
   conflicting_entries: "Entries on this incident were matched to different people.",
-  no_match: "A face was seen clearly and it does not match anyone registered. It may be a visitor or someone not registered.",
+  no_match: "A face was seen and it does not match anyone registered. It may be someone not registered, or a registered person the camera saw poorly.",
   no_one_enrolled: "Nobody had an enrolled face when this happened.",
   no_face: "The camera did not see this person’s face clearly enough (turned away, covered or too far).",
   face_too_small: "The face was too small in the picture to compare. A camera closer to head height would help.",
@@ -117,6 +132,8 @@ export function useIdentities(items: Incident[]): Record<string, IncidentIdentit
 const REFUSALS: Record<string, string> = {
   face_matching_unavailable: "Face matching is not set up on this server yet. Ask your administrator.",
   too_many_people: "At most 50 people can be registered in this browser.",
+  test_identities_only: "This server accepts only authorised test identities. Do not enrol real people here.",
+  legacy_record: "This record is from the retired QR pilot. Register the person again if they agree to face matching.",
 };
 /** A failed Registered People request, in words for the operator. */
 export function peopleError(e: unknown): string {

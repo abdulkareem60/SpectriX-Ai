@@ -216,5 +216,6 @@ def get_people_service(
     zones: Annotated[ZoneRepository, Depends(get_zone_repository)],
     incidents: Annotated[IncidentRepository, Depends(get_repository)],
     faces: Annotated[FaceEngine | None, Depends(get_face_engine)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> PeopleService:
-    return PeopleService(store, zones, incidents, faces)
+    return PeopleService(store, zones, incidents, faces, test_identities_only=settings.people_test_identities_only)
