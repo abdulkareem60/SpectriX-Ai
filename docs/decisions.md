@@ -99,5 +99,5 @@ Known limits, so the claim is **not** "every person always gets exactly one inci
 | O16 | Confirm "merge commit only, merge not rebase" (former A6) | Ruleset still allows squash and rebase |
 | O17 | Long-term Registered People approach | **Superseded** by P1 (use case) and O7/C14 (method) |
 | O19 | Face data rules before real people are enrolled: legal basis and consent text, DPIA, retention of face crops, who may enrol | Biometric data is special-category (GDPR Art. 9; ICO guidance); Pakistan's data-protection bill is a draft |
-| O20 | Public website says "No face recognition" (Home, Platform, Pricing, Solutions) | True for staging today; false once C14 is enabled. Change before enabling it |
+| O20 | ~~Public website says "No face recognition"~~ **Resolved 2026-12-27 (`9f8d355`)**: copy now says "No face recognition by default", lists the staff face check as *In development*, tested with test identities only, and gives the 1-of-6 rate | Copy change only; no owner decision needed |
 | O18 | Confirm private monitoring per browser profile (former A7–A10) | Implemented as C5; the proposal's "Approved" line is not an owner approval record |
