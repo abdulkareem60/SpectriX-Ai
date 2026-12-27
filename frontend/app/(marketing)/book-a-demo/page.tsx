@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import DemoForm from "@/components/marketing/DemoForm";
 import { CheckList, Container, SectionHeader } from "@/components/marketing/ui";
-import { SALES_EMAIL } from "@/lib/marketing/site";
+import { SALES_EMAIL, pageMetadata } from "@/lib/marketing/site";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Book a demo",
-  description: "A 30-minute SpectriX AI demo with your camera layout, and a supervised pilot plan if it fits.",
-  alternates: { canonical: "/book-a-demo" },
-  openGraph: { url: "/book-a-demo" },
-};
+  description:
+    "A 30-minute SpectriX AI demo with your camera layout, and a supervised pilot plan if it fits.",
+  path: "/book-a-demo",
+});
 
 export default function BookDemoPage() {
   return (

@@ -2,15 +2,14 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { Container, CtaBand, Section, SectionHeader, StatusBadge, TextLink } from "@/components/marketing/ui";
-import { industries, type Status } from "@/lib/marketing/site";
+import { industries, type Status, pageMetadata } from "@/lib/marketing/site";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Solutions: forklift aisles, machine areas, stockrooms and plant rooms",
   description:
     "How SpectriX AI restricted-zone alerts fit warehousing, manufacturing, retail, commercial property and education sites, with the zones each one typically watches.",
-  alternates: { canonical: "/solutions" },
-  openGraph: { url: "/solutions" },
-};
+  path: "/solutions",
+});
 
 const detail: Record<string, { example: string; alert: string; note: string }> = {
   warehousing: {

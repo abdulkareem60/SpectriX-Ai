@@ -158,7 +158,7 @@ dr = ImageDraw.Draw(og)
 dr.rectangle([0, 520, 1200, 630], fill=INK)
 dr.text((40, 534), "Know when someone enters an area they shouldn't.", font=font(36), fill=WHITE)
 dr.text((40, 584), "SpectriX AI · real detector output on licensed footage", font=font(22, False), fill=(169, 180, 194))
-og.save(os.path.join(OUT, "..", "..", "app", "(marketing)", "opengraph-image.jpg"), quality=82, optimize=True)
+og.save(os.path.join(OUT, "og.jpg"), quality=82, optimize=True)
 
 # ---------------------------------------------------------------- tracking still: 4281236
 TR = "pexels-4281236-1080"

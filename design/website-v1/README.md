@@ -145,7 +145,7 @@ The implemented pages (`frontend/app/(marketing)`) replace the MEVA visuals with
 1. `scripts/detect_clips.py` runs the worker's detector settings (YOLO26s, conf 0.35, iou 0.5, 640 px,
    `worker/config/trackers/bytetrack-nigah.yaml`) on 1080p copies and stores every box as JSON.
 2. `scripts/render_pexels.py` replays the live zone rule (body centre, min score 0.40, 3-frame entry, 5-frame exit)
-   and renders `frontend/public/marketing/*` plus `app/(marketing)/opengraph-image.jpg`.
+   and renders `frontend/public/marketing/*` (including the Open Graph card `og.jpg`).
 3. Stills were chosen by eye so that every box is a real person and no person is double-counted: the automatic pick
    showed a pallet jack as "Person #6" and a duplicate box ("4 people" for 3). The fixed frame numbers are in the script.
 4. Hero: first confirmed entry at 2.24 s (frame 56 of 305, 25 fps); the incident card shows from then on.

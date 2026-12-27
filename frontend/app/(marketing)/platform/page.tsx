@@ -3,15 +3,14 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { ArrowRight, BellRing, FileSpreadsheet, LayoutGrid, ListChecks, PenLine } from "lucide-react";
 import { CheckList, Container, CtaBand, Section, SectionHeader, StatusBadge, TextLink, ButtonLink } from "@/components/marketing/ui";
-import type { Status } from "@/lib/marketing/site";
+import { pageMetadata, type Status } from "@/lib/marketing/site";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Platform: live view, zone editor, incidents and alerts",
   description:
     "How SpectriX AI works end to end: browser cameras, cloud GPU detection, a restricted-zone rule, incident records with snapshots, phone alerts and PDF or Excel reports.",
-  alternates: { canonical: "/platform" },
-  openGraph: { url: "/platform" },
-};
+  path: "/platform",
+});
 
 const modules: { icon: typeof LayoutGrid; name: string; status: Status; body: string }[] = [
   { icon: LayoutGrid, name: "Live view", status: "Early access", body: "Up to four camera tiles, each showing whether its restricted zone is clear or occupied." },

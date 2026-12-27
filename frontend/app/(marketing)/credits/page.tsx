@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/marketing/site";
 import { Container, SectionHeader } from "@/components/marketing/ui";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Footage and image credits",
-  description: "Sources and licences of the footage and images on the SpectriX AI website.",
-  alternates: { canonical: "/credits" },
-};
+  description:
+    "Sources and licences of the footage and images on the SpectriX AI website.",
+  path: "/credits",
+});
 
 const rows = [
   {

@@ -19,15 +19,15 @@ import {
   StatusBadge,
   TextLink,
 } from "@/components/marketing/ui";
-import { capabilities, industries, SITE_NAME, SITE_URL } from "@/lib/marketing/site";
+import { capabilities, industries, SITE_NAME, SITE_URL, pageMetadata } from "@/lib/marketing/site";
 
-export const metadata: Metadata = {
-  title: { absolute: "SpectriX AI: restricted-zone alerts with snapshot evidence" },
+export const metadata: Metadata = pageMetadata({
+  title: "SpectriX AI: restricted-zone alerts with snapshot evidence",
   description:
     "Draw the areas people must not enter. SpectriX AI detects a person crossing in, sends a phone alert with a snapshot and logs it for review. Early access pilots.",
-  alternates: { canonical: "/" },
-  openGraph: { url: "/", title: "SpectriX AI: know when someone enters an area they shouldn't" },
-};
+  path: "/",
+  absoluteTitle: true,
+});
 
 const faqs = [
   {

@@ -2,15 +2,14 @@
 import type { Metadata } from "next";
 import { Ban } from "lucide-react";
 import { CapabilityCard, Container, CtaBand, FootageFrame, Section, SectionHeader, StatusBadge, TextLink } from "@/components/marketing/ui";
-import { capabilities, type Capability, type Status } from "@/lib/marketing/site";
+import { capabilities, type Capability, type Status, pageMetadata } from "@/lib/marketing/site";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "AI capabilities: person detection, zone alerts and people counting",
   description:
     "What SpectriX AI detects today and what is planned: person detection and tracking, restricted-zone intrusion alerts, people counting, loitering, line crossing and camera health.",
-  alternates: { canonical: "/ai-capabilities" },
-  openGraph: { url: "/ai-capabilities" },
-};
+  path: "/ai-capabilities",
+});
 
 const groups: Capability["group"][] = ["Foundation", "Security and safety", "Operations", "System"];
 

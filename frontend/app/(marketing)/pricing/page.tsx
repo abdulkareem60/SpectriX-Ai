@@ -1,15 +1,14 @@
 // Pricing (T10, launch state = quotation based; spec in design/website-v1/README.md). No list prices.
 import type { Metadata } from "next";
 import { ButtonLink, CheckList, Container, CtaBand, Faq, JsonLd, Section, SectionHeader, StatusBadge } from "@/components/marketing/ui";
-import type { Status } from "@/lib/marketing/site";
+import { pageMetadata, type Status } from "@/lib/marketing/site";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Pricing: quoted per camera, with a supervised pilot first",
   description:
     "How SpectriX AI pricing works: you pay for the cameras you monitor, with no video storage fees. Plans are quoted during early access, starting with a pilot.",
-  alternates: { canonical: "/pricing" },
-  openGraph: { url: "/pricing" },
-};
+  path: "/pricing",
+});
 
 type Plan = { name: string; status: Status; who: string; cta: string; href: string; featured?: boolean };
 const plans: Plan[] = [
