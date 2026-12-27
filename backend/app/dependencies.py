@@ -27,6 +27,7 @@ from .services.camera_stops import CameraStops
 from .services.evidence import EvidenceService
 from .services.incidents import IncidentService
 from .services.live import LiveHub
+from .services.faces import FaceEngine
 from .services.people import PeopleService
 from .services.previews import PreviewStore
 from .services.push import PushService, WebPushSender
@@ -196,9 +197,24 @@ def get_document_store(settings: Annotated[Settings, Depends(get_settings)]) -> 
     return _document_store_for(settings.storage_backend, settings.firebase_project_id, settings.firestore_collection_prefix)
 
 
+@lru_cache
+def _face_engine_for(model_dir: str) -> FaceEngine | None:
+    """None when FACE_MODEL_DIR is unset: enrolment then answers 503 and matching reports nobody enrolled."""
+    if not model_dir.strip():
+        return None
+    from .services.faces import OpenCvFaceEngine
+
+    return OpenCvFaceEngine(model_dir.strip())
+
+
+def get_face_engine(settings: Annotated[Settings, Depends(get_settings)]) -> FaceEngine | None:
+    return _face_engine_for(settings.face_model_dir)
+
+
 def get_people_service(
     store: Annotated[DocumentStore, Depends(get_document_store)],
     zones: Annotated[ZoneRepository, Depends(get_zone_repository)],
     incidents: Annotated[IncidentRepository, Depends(get_repository)],
+    faces: Annotated[FaceEngine | None, Depends(get_face_engine)],
 ) -> PeopleService:
-    return PeopleService(store, zones, incidents)
+    return PeopleService(store, zones, incidents, faces)

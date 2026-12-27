@@ -311,7 +311,12 @@ The tests cover:
 - publisher retries and the outbox;
 - video file errors;
 - a full pipeline run with a scripted tracker;
-- the evaluation scoring.
+- the evaluation scoring;
+- face evidence for Registered People (`nigah_worker/faces.py`, fake face models): only the entering person's own face, best samples first, "people too close" and "no face" outcomes, and no face work unless the API says someone is enrolled.
+
+## Registered People: face evidence (`nigah_worker/faces.py`)
+
+Used by the GPU worker (`live/cloud_worker.py`) when the YuNet and SFace ONNX files are shipped. After an entry alert is published, a separate thread looks for up to 4 s at the top of that person's box, every 0.2 s, and sends up to 3 face templates and one face crop to the API, which decides who it was. Faces that could belong to someone next to them are not used. Nothing here can delay an alert: the pipeline only hands over a frame copy every 0.2 s while an entry is pending (measured 2026-12-27: p50 0.03 ms, max 1.6 ms per frame on the pipeline thread). Results on stock clips are in [requirements §9](../docs/requirements.md#9-registered-person-recognition).
 
 `tests/test_tracking_regression.py` replays the **real detector output** around the sample-video occlusion (`tests/fixtures/vtest_occlusion_detections.json`, numbers only, no video) through the real tracker and zone rule. It checks three things: the fixed setup sends one alert per person, the old setup still reproduces the duplicate (so the fixture keeps proving something), and neither change works alone. These tests need Ultralytics and PyTorch; they are skipped with the light `requirements-test.txt` install. CI runs both installs.
 

@@ -1,22 +1,31 @@
-"""Registered People pilot: consent, cards, permissions, check-ins, incident statuses and browser isolation."""
+"""Registered People: consent and enrolment, permissions by zone/day/time in the site's time zone, the identity
+decision on an entry (identified / uncertain / unknown / no evidence), operator review, deletion, the retired QR
+records, and browser isolation. Faces come from a fake engine with chosen embeddings; real-model accuracy is measured
+separately (docs/requirements.md §9)."""
 
+import base64
+import json
+import math
 import uuid
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.schemas.people import NOTICE_VERSION
-from app.services.people import permission_at, polygons_overlap
+from app.dependencies import get_document_store, get_face_engine
+from app.schemas.people import FACE_MODEL, NOTICE_VERSION, FaceSample, Permission
+from app.services.faces import FoundFace, unit
+from app.services.people import decide, in_window, permission_at
 
-from .conftest import LEGACY_WORKER, OPERATOR, load_example, make_event
+from .conftest import load_example, make_event
 
 A = {"Authorization": "Bearer supervisor-token", "X-Test-Browser": "a"}
 B = {"Authorization": "Bearer supervisor-token", "X-Test-Browser": "b"}
+OPERATOR_A = {"Authorization": "Bearer operator-token", "X-Test-Browser": "a"}
 WORKER_A = {"X-Worker-Key": "@session:a"}
-WORKER_B = {"X-Worker-Key": "@session:b"}
-CAM, ZONE = "cam-staging", "server-room"
-SPOT = [{"x": 0.0, "y": 0.5}, {"x": 0.2, "y": 0.5}, {"x": 0.2, "y": 1.0}, {"x": 0.0, "y": 1.0}]
+CAM, ZONE, OTHER_ZONE = "cam-staging", "server-room", "store-room"
 AREA = [{"x": 0.5, "y": 0.0}, {"x": 1.0, "y": 0.0}, {"x": 1.0, "y": 1.0}, {"x": 0.5, "y": 1.0}]
+KARACHI = ZoneInfo("Asia/Karachi")
 
 
 def now() -> datetime:
@@ -27,62 +36,100 @@ def iso(t: datetime) -> str:
     return t.isoformat()
 
 
-def set_up(client, who=A, **changes):
-    zone = load_example("zone.v1.json") | {"camera_id": CAM, "zone_id": ZONE, "version": 1, "points": AREA}
-    client.put(f"/v1/cameras/{CAM}/zones/{ZONE}", json=zone, headers=who)
-    return client.put("/v1/people/pilot", json={"camera_id": CAM, "zone_id": ZONE, "spot": SPOT} | changes, headers=who)
+# ---------------------------------------------------------------- embeddings: person k is the axis k, plus noise
+def face_of(k: int, noise: float = 0.0, other: int = 127) -> list[float]:
+    """A unit vector at cosine about cos(atan(noise)) from person k's axis, tilted toward axis `other`."""
+    v = [0.0] * 128
+    v[k], v[other] = 1.0, noise
+    return unit(v)
 
 
-def register(client, name="Test Person One", who=A) -> str:
-    r = client.post("/v1/people", json={"display_name": name, "adult": True, "consent": True, "notice_version": NOTICE_VERSION}, headers=who)
+def mix(k: int, j: int, wk: float, wj: float) -> list[float]:
+    v = [0.0] * 128
+    v[k], v[j] = wk, wj
+    return unit(v)
+
+
+class FakeFaces:
+    """A 'photo' is JSON: {"faces": [[embedding, width_px, score], ...]}."""
+
+    model = FACE_MODEL
+
+    def faces(self, image: bytes):
+        try:
+            data = json.loads(image)
+        except ValueError as e:
+            raise ValueError("not a picture") from e
+        return [FoundFace(unit(e), w, s, b"\xff\xd8fake-face\xff\xd9") for e, w, s in data["faces"]]
+
+
+def photo(*faces) -> bytes:
+    return json.dumps({"faces": [list(f) for f in faces]}).encode()
+
+
+@pytest.fixture
+def faces(app):
+    app.dependency_overrides[get_face_engine] = lambda: FakeFaces()
+    return app
+
+
+@pytest.fixture
+def site(client, faces):
+    for zone in (ZONE, OTHER_ZONE):
+        z = load_example("zone.v1.json") | {"camera_id": CAM, "zone_id": zone, "version": 1, "points": AREA}
+        assert client.put(f"/v1/cameras/{CAM}/zones/{zone}", json=z, headers=A).status_code in (200, 201)
+    assert client.put("/v1/people/site", json={"time_zone": "Asia/Karachi"}, headers=A).status_code == 200
+    return client
+
+
+def register(client, name="Test Person One", role="contractor", who=A) -> str:
+    r = client.post("/v1/people", json={"display_name": name, "role": role, "adult": True, "consent": True, "notice_version": NOTICE_VERSION}, headers=who)
     assert r.status_code == 201, r.text
     return r.json()["person_id"]
 
 
-def permit(client, person, start=-60, end=60, who=A):
+def enrol(client, person, embedding, width=120, score=0.95, who=A):
+    return client.post(f"/v1/people/{person}/faces", content=photo((embedding, width, score)), headers=who | {"Content-Type": "image/jpeg"})
+
+
+def permit(client, person, zone=ZONE, days=(0, 1, 2, 3, 4, 5, 6), start="00:00", end="24:00", valid=(-60, 60), who=A):
     return client.post(f"/v1/people/{person}/permissions", headers=who, json={
-        "camera_id": CAM, "zone_id": ZONE, "valid_from": iso(now() + timedelta(minutes=start)), "valid_to": iso(now() + timedelta(minutes=end))})
-
-
-def card(client, person, who=A) -> str:
-    code = client.post(f"/v1/people/{person}/card", headers=who).json()["code"]
-    assert code.startswith("SPX1:")
-    return code.removeprefix("SPX1:")
+        "camera_id": CAM, "zone_id": zone, "days": list(days), "start": start, "end": end,
+        "valid_from": iso(now() + timedelta(minutes=valid[0])), "expires_at": iso(now() + timedelta(minutes=valid[1]))})
 
 
 class Camera:
-    """The GPU worker of one monitoring session, as worker/nigah_worker/checkin.py and publisher.py send."""
+    """The GPU worker of one monitoring session, as worker/nigah_worker/faces.py and publisher.py send."""
 
-    def __init__(self, client, worker=WORKER_A) -> None:
-        self.client, self.worker, self.session = client, worker, "s20261224" + uuid.uuid4().hex[:4]
+    def __init__(self, client, worker=WORKER_A, zone=ZONE) -> None:
+        self.client, self.worker, self.zone, self.session = client, worker, zone, "s20261227" + uuid.uuid4().hex[:4]
 
-    def check_in(self, track: int, token: str, at: datetime | None = None) -> str:
-        checkin = uuid.uuid4().hex
-        r = self.client.post(f"/v1/worker/cameras/{CAM}/check-ins", headers=self.worker, json={
-            "checkin_id": checkin, "session": self.session, "track_id": track, "read_at": iso(at or now()), "token": token})
-        assert r.status_code == 204 and r.content == b"", r.text
-        return checkin
-
-    def enter(self, track: int, checkin: str | None = None, reason: str | None = None, at: datetime | None = None, report=True, visit="") -> str:
-        """One entry: the event first (it must always alert), then the identity report. Returns the incident ID."""
+    def enter(self, track: int, samples=(), outcome=None, at: datetime | None = None, report=True, crop=True, model=FACE_MODEL):
+        """One entry: the event first (it must alert whatever happens next), then the face evidence."""
         at = at or now()
-        event = make_event(camera_id=CAM, zone_id=ZONE, track_id=track, occurred_at=iso(at), evidence=None,
-                           idempotency_key=f"{CAM}:{ZONE}:{self.session}:{track}:restricted_zone_entry{visit}")
+        event = make_event(camera_id=CAM, zone_id=self.zone, track_id=track, occurred_at=iso(at), evidence=None,
+                           idempotency_key=f"{CAM}:{self.zone}:{self.session}:{track}:restricted_zone_entry")
         del event["evidence"]
         r = self.client.post("/v1/events", json=event, headers=self.worker)
         assert r.status_code in (200, 201), r.text
+        self.event = event
         if report:
-            assert self.report(event, checkin, reason).status_code == 204
+            assert self.report(event, samples, outcome, crop, model).status_code == 204
         return r.json()["incident_id"]
 
-    def report(self, event, checkin, reason=None, track=None):
-        return self.client.post(f"/v1/worker/cameras/{CAM}/entries", headers=self.worker, json={
-            "event_id": event["event_id"], "idempotency_key": event["idempotency_key"], "zone_id": ZONE, "session": self.session,
-            "track_id": event["track_id"] if track is None else track, "occurred_at": event["occurred_at"], "checkin_id": checkin,
-            "reason": reason or ("linked" if checkin else "no_check_in")})
+    def report(self, event, samples=(), outcome=None, crop=True, model=FACE_MODEL):
+        return self.client.post(f"/v1/worker/cameras/{CAM}/identity", headers=self.worker, json={
+            "event_id": event["event_id"], "idempotency_key": event["idempotency_key"], "zone_id": event["zone_id"], "session": self.session,
+            "track_id": event["track_id"], "occurred_at": event["occurred_at"], "model": model,
+            "outcome": outcome or ("faces" if samples else "no_face"),
+            "faces": [{"embedding": e, "width_px": w, "score": 0.9, "seen_at": event["occurred_at"]} for e, w in samples],
+            "crop_jpeg_b64": base64.b64encode(b"\xff\xd8probe\xff\xd9").decode() if crop and samples else None})
 
 
-def identity(client, incident, who=A):
+def identity(client, incident, who=A, detail=False):
+    if detail:
+        r = client.get(f"/v1/incidents/{incident}/identity", headers=who)
+        return r.json() if r.status_code == 200 else None
     r = client.get(f"/v1/identity?ids={incident}", headers=who)
     assert r.status_code == 200, r.text
     items = r.json()["items"]
@@ -90,287 +137,293 @@ def identity(client, incident, who=A):
 
 
 @pytest.fixture
-def pilot(client):
-    assert set_up(client).status_code == 200
-    return client
-
-
-# ---------------------------------------------------------------- the three statuses
-def test_valid_permission(pilot) -> None:
-    person = register(pilot)
-    assert permit(pilot, person).status_code == 201
-    cam = Camera(pilot)
-    got = identity(pilot, cam.enter(1, cam.check_in(1, card(pilot, person))))
-    assert (got["status"], got["permission"], got["person_name"], got["evidence"]) == ("valid_permission", "valid", "Test Person One", "printed_qr")
-
-
-def test_registration_alone_gives_no_permission(pilot) -> None:
-    person = register(pilot)
-    cam = Camera(pilot)
-    got = identity(pilot, cam.enter(1, cam.check_in(1, card(pilot, person))))
-    assert (got["status"], got["permission"], got["person_name"]) == ("invalid_permission", "none", "Test Person One")
-
-
-def test_not_started_and_revoked_permissions_are_invalid(pilot) -> None:
-    cam = Camera(pilot)
-    early = register(pilot, "Early")
-    permit(pilot, early, 30, 60)
-    assert identity(pilot, cam.enter(1, cam.check_in(1, card(pilot, early))))["permission"] == "not_started"
-
-    out = register(pilot, "Revoked")
-    prm = permit(pilot, out).json()["permission_id"]
-    assert pilot.post(f"/v1/people/{out}/permissions/{prm}/revoke", headers=A).json()["revoked_at"]
-    got = identity(pilot, cam.enter(2, cam.check_in(2, card(pilot, out))))
-    assert (got["status"], got["permission"]) == ("invalid_permission", "revoked")
-
-
-def test_permission_is_checked_for_the_moment_of_entry() -> None:
-    from app.schemas.people import Permission
-
-    t = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
-    p = Permission(permission_id="p", person_id="x", camera_id=CAM, zone_id=ZONE, valid_from=t, valid_to=t + timedelta(hours=8), created_at=t - timedelta(days=1))
-    at = lambda when, perm=p: permission_at([perm], CAM, ZONE, when)[0]  # noqa: E731
-    assert [at(t - timedelta(seconds=1)), at(t), at(t + timedelta(hours=8) - timedelta(seconds=1)), at(t + timedelta(hours=8))] == ["not_started", "valid", "valid", "expired"]
-    gone = p.model_copy(update={"revoked_at": t + timedelta(hours=1)})
-    assert [at(t, gone), at(t + timedelta(hours=1), gone)] == ["valid", "revoked"]
-    late = p.model_copy(update={"created_at": t + timedelta(hours=2)})
-    assert at(t + timedelta(hours=1), late) == "none"  # given after the entry: it cannot clear it
-    assert permission_at([p], CAM, "other-zone", t)[0] == "none" and permission_at([p], "cam-2", ZONE, t)[0] == "none"
-
-
-def test_expired_permission(pilot) -> None:
-    """The entry is an hour from now (allowed clock difference: no), so end the permission right after giving it."""
-    person = register(pilot)
-    permit(pilot, person, -60, 1)
-    cam, later = Camera(pilot), now() + timedelta(minutes=2)
-    got = identity(pilot, cam.enter(1, cam.check_in(1, card(pilot, person)), at=later))
-    assert (got["status"], got["permission"]) == ("invalid_permission", "expired")
-
-
-@pytest.mark.parametrize("reason", ["no_check_in", "check_in_expired", "track_lost", "people_too_close", "card_seen_twice"])
-def test_every_doubt_shows_not_confirmed_without_a_name(pilot, reason) -> None:
-    got = identity(pilot, Camera(pilot).enter(1, reason=reason))
-    assert (got["status"], got["reason"], got["person_name"], got["permission"]) == ("not_confirmed", reason, None, None)
-
-
-def test_no_report_at_all_shows_not_confirmed(pilot) -> None:
-    """The identity part failed or is late: the incident is there and says so."""
-    incident = Camera(pilot).enter(1, report=False)
-    assert (identity(pilot, incident)["status"], identity(pilot, incident)["reason"]) == ("not_confirmed", "entry_not_checked")
-
-
-# ---------------------------------------------------------------- every entry alerts; someone follows the cardholder
-class Pushes:
-    def __init__(self) -> None:
-        self.sent = []
-
-    public_key = "k"
-
-    def __call__(self, sub, message):
-        self.sent.append(message)
-        return "sent"
-
-
-@pytest.fixture
-def pushes(app, pilot):
-    from app.dependencies import get_push_sender
-
-    sender = Pushes()
-    app.dependency_overrides[get_push_sender] = lambda: sender
-    r = pilot.put("/v1/push/subscription", headers=A, json={"endpoint": "https://fcm.googleapis.com/fcm/send/a", "keys": {"p256dh": "B" * 87, "auth": "A" * 22}})
-    assert r.status_code == 204, r.text
-    return sender
-
-
-def test_someone_who_follows_the_cardholder_is_not_confirmed(pilot, pushes) -> None:
-    person = register(pilot)
-    permit(pilot, person)
-    cam = Camera(pilot)
-    checkin = cam.check_in(1, card(pilot, person))
-    holder, follower = cam.enter(1, checkin), cam.enter(2, at=now() + timedelta(seconds=2))
-    assert holder != follower
-    assert identity(pilot, holder)["status"] == "valid_permission"
-    got = identity(pilot, follower)
-    assert (got["status"], got["person_name"], got["reason"]) == ("not_confirmed", None, "no_check_in")
-    assert [m["id"] for m in pushes.sent] == [holder, follower]  # two people, two notifications, permission or not
-
-
-def test_the_cardholders_check_in_cannot_be_used_for_the_follower(pilot) -> None:
-    person = register(pilot)
-    permit(pilot, person)
-    cam = Camera(pilot)
-    checkin = cam.check_in(1, card(pilot, person))
-    assert identity(pilot, cam.enter(2, checkin))["reason"] == "check_in_mismatch"  # another track
-    other_run = Camera(pilot)
-    assert identity(pilot, other_run.enter(1, checkin))["reason"] == "check_in_mismatch"  # same number, other session
-
-
-def test_a_valid_permission_never_stops_the_alert_and_a_push_has_no_name(pilot, pushes) -> None:
-    person = register(pilot, "Very Private Name")
-    permit(pilot, person)
-    cam = Camera(pilot)
-    incident = cam.enter(1, cam.check_in(1, card(pilot, person)))
-    assert identity(pilot, incident)["status"] == "valid_permission"
-    stored = pilot.get(f"/v1/incidents/{incident}", headers=A).json()
-    assert stored["status"] == "new" and "Very Private Name" not in str(stored) + str(pushes.sent) and len(pushes.sent) == 1
-
-
-def test_one_doubtful_entry_makes_the_incident_doubtful(pilot) -> None:
-    person = register(pilot)
-    permit(pilot, person)
-    cam = Camera(pilot)
-    checkin = cam.check_in(1, card(pilot, person))
-    incident = cam.enter(1, checkin)
-    assert cam.enter(1, checkin) == incident and identity(pilot, incident)["status"] == "valid_permission"
-    assert cam.enter(1, reason="track_lost") == incident
-    assert identity(pilot, incident)["status"] == "not_confirmed"
-
-
-def test_a_repeated_report_changes_nothing(pilot) -> None:
-    person = register(pilot)
-    permit(pilot, person)
-    cam = Camera(pilot)
-    checkin = cam.check_in(1, card(pilot, person))
-    event = make_event(camera_id=CAM, zone_id=ZONE, track_id=1, occurred_at=iso(now()), idempotency_key=f"{CAM}:{ZONE}:{cam.session}:1:restricted_zone_entry")
-    incident = pilot.post("/v1/events", json=event, headers=WORKER_A).json()["incident_id"]
-    cam.report(event, checkin)
-    cam.report(event, None, "track_lost")
-    assert (identity(pilot, incident)["status"], identity(pilot, incident)["entries"]) == ("valid_permission", 1)
-
-
-# ---------------------------------------------------------------- cards and consent
-def test_a_new_card_ends_the_old_one(pilot) -> None:
-    person = register(pilot)
-    permit(pilot, person)
-    old, new = card(pilot, person), card(pilot, person)
-    cam = Camera(pilot)
-    assert identity(pilot, cam.enter(1, cam.check_in(1, old)))["reason"] == "unknown_card"
-    assert identity(pilot, cam.enter(2, cam.check_in(2, new)))["status"] == "valid_permission"
-    pilot.post(f"/v1/people/{person}/card/cancel", headers=A)
-    assert identity(pilot, cam.enter(3, cam.check_in(3, new)))["reason"] == "unknown_card"
-
-
-@pytest.mark.parametrize("change", [{"consent": False}, {"adult": False}, {"consent": None}, {"display_name": "  "}, {"notice_version": "old"}, {"cnic": "123"}])
-def test_registration_needs_consent_from_an_adult(pilot, change) -> None:
-    body = {"display_name": "X", "adult": True, "consent": True, "notice_version": NOTICE_VERSION} | change
-    assert pilot.post("/v1/people", json=body, headers=A).status_code == 422
-
-
-def test_withdrawing_consent_erases_the_name_card_and_permissions(pilot, app) -> None:
-    from app.dependencies import get_document_store
-
-    person = register(pilot, "Erase Me")
-    permit(pilot, person)
-    token = card(pilot, person)
-    cam = Camera(pilot)
-    checkin = cam.check_in(1, token)
-    incident = cam.enter(1, checkin)
-    assert pilot.post(f"/v1/people/{person}/withdraw", headers=A).json()["display_name"] is None
-    assert (identity(pilot, incident)["status"], identity(pilot, incident)["reason"]) == ("not_confirmed", "person_withdrawn")
-    assert identity(pilot, cam.enter(2, cam.check_in(2, token)))["reason"] == "unknown_card"
-    assert permit(pilot, person).status_code == 409 and pilot.post(f"/v1/people/{person}/card", headers=A).status_code == 409
-    everything = str(app.dependency_overrides[get_document_store]()._docs)
-    assert "Erase Me" not in everything and token not in everything
-
-
-# ---------------------------------------------------------------- operator review
-def test_operator_review(pilot) -> None:
-    person = register(pilot)
-    permit(pilot, person)
-    cam = Camera(pilot)
-    incident = cam.enter(1, cam.check_in(1, card(pilot, person)))
-    review = lambda verdict: pilot.post(f"/v1/incidents/{incident}/identity/review", json={"verdict": verdict}, headers=OPERATOR).json()  # noqa: E731
-    assert (review("same_person")["status"], review("same_person")["review"]["verdict"]) == ("valid_permission", "same_person")
-    for verdict in ("different_person", "cannot_tell"):
-        got = review(verdict)
-        assert (got["status"], got["reason"], got["person_name"]) == ("not_confirmed", "operator_rejected", None)
-
-
-def test_review_cannot_turn_an_unlinked_entry_into_a_person(pilot) -> None:
-    incident = Camera(pilot).enter(1)
-    r = pilot.post(f"/v1/incidents/{incident}/identity/review", json={"verdict": "same_person"}, headers=A)
-    assert r.status_code == 409 and identity(pilot, incident)["status"] == "not_confirmed"
-
-
-# ---------------------------------------------------------------- one camera, one zone
-def test_the_spot_must_be_outside_the_zone(client) -> None:
-    assert set_up(client, spot=AREA).json()["error"]["code"] == "spot_in_zone"
-    crossing = [{"x": 0.4, "y": 0.4}, {"x": 0.6, "y": 0.4}, {"x": 0.6, "y": 0.6}, {"x": 0.4, "y": 0.6}]
-    assert set_up(client, spot=crossing).status_code == 422
-    assert set_up(client, zone_id="nowhere").status_code == 404
-
-
-def test_polygons_overlap() -> None:
-    sq = lambda x, y, s: [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]  # noqa: E731
-    assert polygons_overlap(sq(0, 0, 1), sq(0.2, 0.2, 0.1)) and polygons_overlap(sq(0.2, 0.2, 0.1), sq(0, 0, 1))
-    assert polygons_overlap(sq(0, 0, 0.5), sq(0.3, 0.3, 0.5)) and polygons_overlap(sq(0, 0, 0.5), sq(0, 0, 0.5))
-    assert not polygons_overlap(sq(0, 0, 0.4), sq(0.5, 0.5, 0.4)) and not polygons_overlap(sq(0, 0, 0.45), sq(0.5, 0, 0.5))
-
-
-def test_other_zones_make_no_identity_claim(pilot) -> None:
-    r = pilot.post("/v1/events", json=make_event(camera_id=CAM, zone_id="other-zone", occurred_at=iso(now())), headers=WORKER_A)
-    assert r.status_code == 201 and identity(pilot, r.json()["incident_id"]) is None
-    person = register(pilot)
-    body = {"camera_id": CAM, "zone_id": "other-zone", "valid_from": iso(now()), "valid_to": iso(now() + timedelta(hours=1))}
-    assert pilot.post(f"/v1/people/{person}/permissions", json=body, headers=A).json()["error"]["code"] == "not_the_pilot_zone"
-
-
-@pytest.mark.parametrize(("start", "end"), [(-120, -60), (60, 30), (0, 60 * 24 * 91)])
-def test_permission_times_are_checked(pilot, start, end) -> None:
-    assert permit(pilot, register(pilot), start, end).status_code == 422
-
-
-def test_worker_gets_the_spot_but_never_a_name(pilot) -> None:
-    register(pilot, "Secret Name")
-    r = pilot.get(f"/v1/worker/cameras/{CAM}/check-in", headers=WORKER_A)
-    assert r.json() == {"camera_id": CAM, "enabled": True, "zone_id": ZONE, "spot": SPOT}
-    assert pilot.get("/v1/worker/cameras/cam-2/check-in", headers=WORKER_A).json()["enabled"] is False
-
-
-# ---------------------------------------------------------------- isolation between browsers on one login
-def test_another_browser_sees_and_changes_nothing(pilot) -> None:
-    person = register(pilot, "Only In A")
-    prm = permit(pilot, person).json()["permission_id"]
-    token = card(pilot, person)
-    cam = Camera(pilot)
-    incident = cam.enter(1, cam.check_in(1, token))
-
-    assert pilot.get("/v1/people", headers=B).json()["items"] == [] and pilot.get("/v1/people/pilot", headers=B).json() is None
-    assert identity(pilot, incident, B) is None
-    until = {"camera_id": CAM, "zone_id": ZONE, "valid_from": iso(now()), "valid_to": iso(now() + timedelta(hours=1))}
-    for path, body in [(f"/v1/people/{person}/withdraw", None), (f"/v1/people/{person}/card", None), (f"/v1/people/{person}/card/cancel", None),
-                       (f"/v1/people/{person}/permissions", until), (f"/v1/people/{person}/permissions/{prm}/revoke", None),
-                       (f"/v1/incidents/{incident}/identity/review", {"verdict": "same_person"})]:
-        r = pilot.post(path, json=body, headers=B)
-        assert r.status_code == 404 and "Only In A" not in r.text, (path, r.status_code)
-    assert identity(pilot, incident)["status"] == "valid_permission"
-
-    # A's card shown to B's camera is an unknown card there, even with the same camera and zone names.
-    set_up(pilot, B)
-    cam_b = Camera(pilot, WORKER_B)
-    got = identity(pilot, cam_b.enter(1, cam_b.check_in(1, token)), B)
-    assert (got["status"], got["reason"], got["person_name"]) == ("not_confirmed", "unknown_card", None)
-
-
-def test_only_supervisors_manage_people(pilot) -> None:
-    assert pilot.get("/v1/people", headers=OPERATOR).status_code == 403
-    assert pilot.post("/v1/people", json={}, headers=OPERATOR).status_code == 403
-
-
-def test_reports_need_a_monitoring_session(pilot) -> None:
-    body = {"checkin_id": "0" * 32, "session": "s1", "track_id": 1, "read_at": iso(now()), "token": "A" * 26}
-    assert pilot.post(f"/v1/worker/cameras/{CAM}/check-ins", json=body, headers=LEGACY_WORKER).status_code == 403
-    assert pilot.post(f"/v1/worker/cameras/{CAM}/check-ins", json=body, headers=A).status_code in (401, 503)
-
-
-# ---------------------------------------------------------------- a staging server next to an older one
-def test_collection_prefix_applies_once_and_only_to_top_level_names() -> None:
-    from google.auth.credentials import AnonymousCredentials
-
-    from app.repositories.firestore import PrefixedClient
-
-    db = PrefixedClient(project="demo", credentials=AnonymousCredentials())
-    db.prefix = "staging_"
-    assert db.collection("incidents").document("i").collection("events").document("e").path == "staging_incidents/i/events/e"
-    db.prefix = ""
-    assert db.collection("incidents").document("i").path == "incidents/i"
+def worker_person(site):
+    """One enrolled contractor (axis 0), allowed in the server room every day, any time, for the next hour."""
+    person = register(site)
+    assert enrol(site, person, face_of(0)).status_code == 201
+    assert permit(site, person).status_code == 201
+    return person
+
+
+# ---------------------------------------------------------------- the pure rules
+def test_window_days_hours_and_midnight() -> None:
+    mon_9 = datetime(2026, 12, 28, 9, 0, tzinfo=KARACHI)  # a Monday
+    assert in_window(mon_9, [0], "08:00", "17:00")
+    assert not in_window(mon_9, [1], "08:00", "17:00")
+    assert not in_window(mon_9.replace(hour=17), [0], "08:00", "17:00")  # the end is excluded
+    assert in_window(mon_9.replace(hour=23), [0], "22:00", "06:00")  # night shift starting Monday
+    assert in_window(mon_9 + timedelta(days=1, hours=-6), [0], "22:00", "06:00")  # Tuesday 03:00 belongs to Monday's shift
+    assert not in_window(mon_9 + timedelta(days=1, hours=-6), [1], "22:00", "06:00")
+    assert in_window(mon_9.replace(hour=23, minute=59), [0], "00:00", "24:00")
+
+
+def _perm(**kw) -> Permission:
+    t = datetime(2026, 12, 28, 4, 0, tzinfo=UTC)  # Monday 09:00 in Karachi
+    base = dict(permission_id="prm_" + "0" * 24, person_id="per_" + "0" * 24, camera_id=CAM, zone_id=ZONE, days=[0], start="08:00",
+                end="17:00", valid_from=t - timedelta(days=1), expires_at=t + timedelta(days=1), created_at=t - timedelta(days=2))
+    return Permission(**(base | kw))
+
+
+def test_permission_at_the_entry_time_in_the_site_time_zone() -> None:
+    t = datetime(2026, 12, 28, 4, 0, tzinfo=UTC)  # 09:00 in Karachi, 04:00 in UTC
+    assert permission_at([_perm()], CAM, ZONE, t, KARACHI)[0] == "authorised"
+    assert permission_at([_perm()], CAM, ZONE, t, ZoneInfo("UTC"))[0] == "outside_hours"  # the time zone decides
+    assert permission_at([_perm()], CAM, OTHER_ZONE, t, KARACHI)[0] == "wrong_zone"
+    assert permission_at([_perm(expires_at=t)], CAM, ZONE, t, KARACHI)[0] == "expired"
+    assert permission_at([_perm(valid_from=t + timedelta(minutes=1))], CAM, ZONE, t, KARACHI)[0] == "not_started"
+    assert permission_at([_perm(revoked_at=t - timedelta(seconds=1))], CAM, ZONE, t, KARACHI)[0] == "revoked"
+    assert permission_at([_perm(revoked_at=t + timedelta(seconds=1))], CAM, ZONE, t, KARACHI)[0] == "authorised"  # revoked later
+    assert permission_at([_perm(created_at=t + timedelta(seconds=1))], CAM, ZONE, t, KARACHI)[0] == "no_permission"  # given later
+    assert permission_at([], CAM, ZONE, t, KARACHI)[0] == "no_permission"
+    # One expired permission here and one valid one elsewhere: the one for this zone is the useful answer.
+    both = [_perm(expires_at=t), _perm(permission_id="prm_" + "1" * 24, zone_id=OTHER_ZONE)]
+    assert permission_at(both, CAM, ZONE, t, KARACHI)[0] == "expired"
+
+
+def S(embedding, width=80) -> FaceSample:
+    return FaceSample(embedding=embedding, width_px=width, score=0.9, seen_at=now())
+
+
+def test_decide_names_only_clear_agreeing_evidence() -> None:
+    gallery = {"p0": [face_of(0)], "p1": [face_of(1)]}
+    assert decide([S(face_of(0, 0.5)), S(face_of(0, 0.6))], gallery)[:3] == ("identified", "match", "p0")
+    status, reason, pid, cand, *_ = decide([S(face_of(0, 1.2))], gallery)  # one sample at cos 0.64: clear enough alone
+    assert (status, pid) == ("identified", "p0")
+    status, reason, pid, cand, *_ = decide([S(face_of(0, 1.5))], gallery)  # cos 0.55: one sample is not enough
+    assert (status, reason, pid, cand) == ("uncertain", "one_sample", None, "p0")
+    between = mix(0, 1, 1.0, 0.95)  # almost as close to p1 as to p0
+    assert decide([S(between), S(between)], gallery)[:4] == ("uncertain", "close_to_another_person", None, "p0")
+    weak = face_of(0, 2.0)  # cos 0.45
+    assert decide([S(weak), S(weak)], gallery)[:4] == ("uncertain", "low_score", None, "p0")
+    stranger = face_of(5)
+    assert decide([S(stranger), S(stranger)], gallery)[:3] == ("unknown", "no_match", None)
+    assert decide([S(stranger)], {})[:2] == ("unknown", "no_one_enrolled")
+    assert decide([S(face_of(0), width=30)], gallery)[:2] == ("no_evidence", "face_too_small")
+    assert decide([], gallery)[:2] == ("no_evidence", "no_face")
+    # two samples that disagree: the second best counts, so one lucky frame cannot name someone
+    assert decide([S(face_of(0)), S(stranger)], gallery)[0] == "unknown"
+    assert math.isclose(decide([S(face_of(0, 0.5)), S(face_of(0, 0.5))], gallery)[4], 0.8944, abs_tol=1e-3)
+
+
+# ---------------------------------------------------------------- registration, consent, enrolment
+def test_register_needs_role_consent_and_the_current_notice(site) -> None:
+    body = {"display_name": "X", "adult": True, "consent": True, "notice_version": NOTICE_VERSION}
+    assert site.post("/v1/people", json=body, headers=A).status_code == 422  # no role
+    assert site.post("/v1/people", json=body | {"role": "staff", "notice_version": "2026-12-24"}, headers=A).status_code == 422
+    assert site.post("/v1/people", json=body | {"role": "staff", "consent": False}, headers=A).status_code == 422
+    assert site.post("/v1/people", json=body | {"role": "visitor"}, headers=A).status_code == 422
+    assert site.post("/v1/people", json=body | {"role": "staff"}, headers=OPERATOR_A).status_code == 403  # operators cannot
+
+
+def test_enrolment_takes_one_clear_face_of_one_person(site) -> None:
+    person = register(site)
+    other = register(site, "Test Person Two")
+    assert enrol(site, other, face_of(1)).status_code == 201
+    no_face = site.post(f"/v1/people/{person}/faces", content=photo(), headers=A | {"Content-Type": "image/jpeg"})
+    assert no_face.json()["error"]["code"] == "no_face"
+    two = site.post(f"/v1/people/{person}/faces", content=photo((face_of(0), 120, 0.95), (face_of(2), 120, 0.95)), headers=A | {"Content-Type": "image/jpeg"})
+    assert two.json()["error"]["code"] == "several_faces"
+    assert enrol(site, person, face_of(0), width=60).json()["error"]["code"] == "face_unclear"
+    assert enrol(site, person, face_of(1, 0.3)).json()["error"]["code"] == "looks_like_someone_else"
+    assert site.post(f"/v1/people/{person}/faces", content=b"not json", headers=A | {"Content-Type": "image/jpeg"}).status_code == 415
+    assert site.post(f"/v1/people/{person}/faces", content=photo(), headers=A | {"Content-Type": "text/plain"}).status_code == 415
+    r = enrol(site, person, face_of(0))
+    assert r.status_code == 201 and "embedding" not in r.json()
+    face_id = r.json()["face_id"]
+    listed = next(p for p in site.get("/v1/people", headers=A).json()["items"] if p["person_id"] == person)
+    assert [f["face_id"] for f in listed["faces"]] == [face_id] and "embedding" not in json.dumps(listed)
+    assert site.get(f"/v1/people/{person}/faces/{face_id}/image", headers=A).content.startswith(b"\xff\xd8")
+    assert site.get(f"/v1/people/{person}/faces/{face_id}/image", headers=B).status_code == 404
+
+
+def test_enrolment_is_off_without_the_face_models(client) -> None:
+    person = register(client)
+    r = enrol(client, person, face_of(0))
+    assert r.status_code == 503 and r.json()["error"]["code"] == "face_matching_unavailable"
+
+
+def test_permission_needs_a_saved_zone_and_sane_times(site) -> None:
+    person = register(site)
+    assert permit(site, person, zone="no-such-zone").status_code == 404
+    assert permit(site, person, valid=(-60, -30)).status_code == 422  # already expired
+    assert permit(site, person, start="09:00", end="09:00").status_code == 422
+    assert permit(site, person, days=()).status_code == 422
+    assert permit(site, person, valid=(0, 60 * 24 * 400)).status_code == 422  # longer than a year
+    r = permit(site, person, days=(4, 0, 0), start="22:00", end="06:00")
+    assert r.status_code == 201 and r.json()["days"] == [0, 4]
+
+
+def test_site_time_zone_must_be_known(site) -> None:
+    assert site.put("/v1/people/site", json={"time_zone": "Mars/Base"}, headers=A).status_code == 422
+    assert site.get("/v1/people/site", headers=B).json()["time_zone"] == "Asia/Karachi"  # B's own default
+
+
+# ---------------------------------------------------------------- scenarios
+def test_authorised_person_in_permitted_zone_and_time(site, worker_person) -> None:
+    cam = Camera(site)
+    incident = cam.enter(4, [(face_of(0, 0.4), 70), (face_of(0, 0.5), 65)])
+    note = identity(site, incident)
+    assert note["status"] == "identified" and note["person_name"] == "Test Person One" and note["person_role"] == "contractor"
+    assert note["permission"] == "authorised" and note["policy_exception"] is False
+    assert note["has_crop"] and site.get(f"/v1/incidents/{incident}/identity/faces/{cam.event['event_id']}", headers=A).content == b"\xff\xd8probe\xff\xd9"
+
+
+def test_same_person_in_the_wrong_zone_is_a_policy_exception(site, worker_person) -> None:
+    incident = Camera(site, zone=OTHER_ZONE).enter(4, [(face_of(0, 0.4), 70), (face_of(0, 0.4), 70)])
+    note = identity(site, incident)
+    assert (note["status"], note["permission"], note["policy_exception"]) == ("identified", "wrong_zone", True)
+
+
+def test_entry_after_expiry_or_revocation_is_a_policy_exception(site, worker_person) -> None:
+    import time
+    short = register(site, "Test Person Two", "staff")
+    assert enrol(site, short, face_of(1)).status_code == 201
+    assert permit(site, short, valid=(-60, 0.03)).status_code == 201  # expires in under 2 s
+    time.sleep(2.2)
+    later = Camera(site).enter(5, [(face_of(1, 0.4), 70)] * 2)
+    assert (identity(site, later)["permission"], identity(site, later)["policy_exception"]) == ("expired", True)
+    perm = next(p for p in site.get("/v1/people", headers=A).json()["items"] if p["person_id"] == worker_person)["permissions"][0]
+    assert site.post(f"/v1/people/{worker_person}/permissions/{perm['permission_id']}/revoke", headers=A).status_code == 200
+    after = Camera(site).enter(6, [(face_of(0, 0.4), 70)] * 2)
+    note = identity(site, after)
+    assert (note["permission"], note["policy_exception"]) == ("revoked", True)
+
+
+def test_unknown_person_still_alerts_and_is_never_named(site, worker_person, repo) -> None:
+    incident = Camera(site).enter(7, [(face_of(9), 80), (face_of(9, 0.1), 80)])
+    assert repo.get(incident, None) is None  # stored under the browser owner, not the legacy worker
+    note = identity(site, incident)
+    assert (note["status"], note["reason"], note["person_name"], note["policy_exception"]) == ("unknown", "no_match", None, False)
+    assert site.get("/v1/incidents?limit=5", headers=A).json()["items"][0]["id"] == incident  # the alert is there
+    assert site.get(f"/v1/incidents/{incident}/identity/reference", headers=A).status_code == 404  # nobody to compare with
+
+
+def test_uncertain_match_has_no_name_and_shows_the_candidate_only_in_review(site, worker_person) -> None:
+    incident = Camera(site).enter(8, [(face_of(0, 2.0), 80), (face_of(0, 2.0), 80)])  # cos 0.45
+    note = identity(site, incident)
+    assert (note["status"], note["reason"], note["person_name"], note["person_id"], note["candidate"]) == ("uncertain", "low_score", None, None, None)
+    detail = identity(site, incident, detail=True)
+    assert detail["candidate"]["display_name"] == "Test Person One" and detail["policy_exception"] is False
+    ref = site.get(f"/v1/incidents/{incident}/identity/reference", headers=OPERATOR_A)  # the enrolled photo, to compare
+    assert ref.status_code == 200 and ref.headers["content-type"] == "image/jpeg" and "no-store" in ref.headers["cache-control"]
+
+
+def test_incorrect_match_rejected_by_the_operator_loses_the_name_and_the_flag(site, worker_person) -> None:
+    incident = Camera(site, zone=OTHER_ZONE).enter(9, [(face_of(0, 0.4), 70)] * 2)
+    assert identity(site, incident)["policy_exception"] is True
+    r = site.post(f"/v1/incidents/{incident}/identity/review", json={"verdict": "different_person"}, headers=OPERATOR_A)
+    assert r.status_code == 200
+    note = identity(site, incident)
+    assert (note["status"], note["reason"], note["person_name"], note["policy_exception"]) == ("uncertain", "operator_rejected", None, False)
+
+
+def test_two_people_together_or_no_face_give_no_evidence(site, worker_person) -> None:
+    together = Camera(site).enter(10, outcome="people_overlap")
+    assert identity(site, together)[["status", "reason"][0]] == "no_evidence"
+    assert identity(site, together)["reason"] == "people_overlap"
+    far = Camera(site).enter(11, [(face_of(0), 25)])
+    assert (identity(site, far)["status"], identity(site, far)["reason"]) == ("no_evidence", "face_too_small")
+
+
+def test_conflicting_entries_of_one_incident_are_uncertain(site, worker_person) -> None:
+    second = register(site, "Test Person Two", "staff")
+    assert enrol(site, second, face_of(1)).status_code == 201
+    cam = Camera(site)
+    incident = cam.enter(12, [(face_of(0, 0.3), 80)] * 2)
+    again = make_event(camera_id=CAM, zone_id=ZONE, track_id=12, occurred_at=iso(now()), evidence=None, idempotency_key=cam.event["idempotency_key"])
+    del again["evidence"]
+    assert site.post("/v1/events", json=again, headers=WORKER_A).status_code in (200, 201)
+    assert cam.report(again, [(face_of(1, 0.3), 80)] * 2).status_code == 204
+    note = identity(site, incident)
+    assert (note["status"], note["reason"], note["person_name"]) == ("uncertain", "conflicting_entries", None)
+
+
+def test_reports_are_idempotent_and_checked(site, worker_person) -> None:
+    cam = Camera(site)
+    incident = cam.enter(13, [(face_of(9), 80)] * 2)
+    assert cam.report(cam.event, [(face_of(0, 0.3), 80)] * 2).status_code == 204  # a retry cannot change the decision
+    assert identity(site, incident)["status"] == "unknown"
+    bad = dict(cam.event, zone_id=OTHER_ZONE)
+    assert cam.report(bad, [(face_of(0), 80)]).status_code == 422
+    old = Camera(site).enter(14, [(face_of(0, 0.3), 80)] * 2, model="some-other-model")
+    assert identity(site, old)["reason"] == "model_mismatch"
+    assert site.post(f"/v1/worker/cameras/{CAM}/identity", json={}, headers={"X-Worker-Key": "@session:a"}).status_code == 422
+
+
+def test_identity_needs_a_session_worker(site) -> None:
+    from .conftest import LEGACY_WORKER
+    r = site.post(f"/v1/worker/cameras/{CAM}/identity", headers=LEGACY_WORKER, json={
+        "event_id": str(uuid.uuid4()), "idempotency_key": f"{CAM}:{ZONE}:s1:1:restricted_zone_entry", "zone_id": ZONE, "session": "s1",
+        "track_id": 1, "occurred_at": iso(now()), "outcome": "no_face", "model": FACE_MODEL})
+    assert r.status_code == 403
+
+
+def test_deleting_a_person_erases_them_and_keeps_the_incident_record(site, worker_person, app) -> None:
+    incident = Camera(site, zone=OTHER_ZONE).enter(15, [(face_of(0, 0.4), 70)] * 2)
+    r = site.delete(f"/v1/people/{worker_person}", headers=A)
+    assert r.status_code == 200 and r.json()["display_name"] is None and r.json()["faces"] == [] and r.json()["status"] == "deleted"
+    note = identity(site, incident)
+    assert (note["status"], note["reason"], note["person_name"], note["policy_exception"]) == ("identified", "person_deleted", None, True)
+    docs = app.dependency_overrides[get_document_store]()._docs
+    where = [kind for (_, kind), d in docs.items() if "Test Person One" in str(d)]
+    assert where == [], where
+    assert all(not d for (_, kind), d in docs.items() if kind in ("people_faces", "permissions"))
+    assert enrol(site, worker_person, face_of(0)).status_code == 409
+    # the same face now matches nobody
+    assert identity(site, Camera(site).enter(16, [(face_of(0, 0.4), 70)] * 2))["status"] == "unknown"
+
+
+def test_another_browser_sees_nothing(site, worker_person) -> None:
+    cam = Camera(site)
+    incident = cam.enter(17, [(face_of(0, 0.4), 70)] * 2)
+    assert site.get("/v1/people", headers=B).json()["items"] == []
+    assert site.get(f"/v1/identity?ids={incident}", headers=B).json()["items"] == []
+    assert site.get(f"/v1/incidents/{incident}/identity", headers=B).status_code == 404
+    assert site.get(f"/v1/incidents/{incident}/identity/faces/{cam.event['event_id']}", headers=B).status_code == 404
+    assert site.delete(f"/v1/people/{worker_person}", headers=B).status_code == 404
+    assert site.post(f"/v1/incidents/{incident}/identity/review", json={"verdict": "same_person"}, headers=B).status_code == 404
+    assert site.get("/v1/people/audit", headers=B).json()["items"] == []
+
+
+def test_changes_are_logged_without_names(site, worker_person) -> None:
+    actions = [e["action"] for e in site.get("/v1/people/audit", headers=A).json()["items"]]
+    assert {"site_time_zone_set", "person_registered", "face_enrolled", "permission_given"} <= set(actions)
+    assert "Test Person One" not in json.dumps(site.get("/v1/people/audit", headers=A).json())
+    assert site.get("/v1/people/audit", headers=OPERATOR_A).status_code == 403
+
+
+# ---------------------------------------------------------------- the retired QR pilot's records
+def test_legacy_qr_records_are_kept_and_never_shown_as_identity(site, app) -> None:
+    store = app.dependency_overrides[get_document_store]()
+    cam = Camera(site)
+    incident = cam.enter(18, report=False)
+    t = now()
+    owner = next(iter({k[0] for k in store._docs})) if store._docs else None
+    assert owner is not None
+    store.create(owner, "people", "per_" + "a" * 24, {"person_id": "per_" + "a" * 24, "display_name": "Legacy Person", "status": "active",
+                                                      "consent_notice_version": "2026-12-24", "consent_given_at": t, "created_at": t, "card_issued_at": t})
+    store.create(owner, "permissions", "prm_" + "a" * 24, {"permission_id": "prm_" + "a" * 24, "person_id": "per_" + "a" * 24, "camera_id": CAM,
+                                                           "zone_id": ZONE, "valid_from": t - timedelta(hours=1), "valid_to": t + timedelta(hours=1), "created_at": t - timedelta(hours=2)})
+    store.create(owner, "incident_identity", incident, {"incident_id": incident, "entries": {"e1": {"status": "valid_permission"}}, "review": None})
+    legacy = next(p for p in site.get("/v1/people", headers=A).json()["items"] if p["person_id"] == "per_" + "a" * 24)
+    assert (legacy["role"], legacy["legacy_card"], legacy["face_consent"]) == (None, True, False)
+    assert legacy["permissions"][0]["legacy"] is True and legacy["permissions"][0]["days"] == [0, 1, 2, 3, 4, 5, 6]
+    assert enrol(site, legacy["person_id"], face_of(3)).json()["error"]["code"] == "consent_needed"
+    consent = {"adult": True, "consent": True, "notice_version": NOTICE_VERSION}
+    assert site.post(f"/v1/people/{legacy['person_id']}/consent", json=consent, headers=A).status_code == 200
+    assert enrol(site, legacy["person_id"], face_of(3)).status_code == 201
+    note = identity(site, incident)
+    assert (note["evidence"], note["status"], note["person_name"]) == ("legacy_qr", "no_evidence", None)
+    assert store.get(owner, "cards", "anything") is None and store.get(owner, "incident_identity", incident) is not None
+
+
+def test_the_worker_looks_for_faces_only_when_someone_is_enrolled(site) -> None:
+    def setting():
+        return site.get(f"/v1/worker/cameras/{CAM}/identity", headers=WORKER_A).json()
+    assert setting() == {"camera_id": CAM, "enabled": False, "model": FACE_MODEL}
+    person = register(site)
+    assert setting()["enabled"] is False
+    assert enrol(site, person, face_of(0)).status_code == 201
+    assert setting()["enabled"] is True
+    site.delete(f"/v1/people/{person}", headers=A)
+    assert setting()["enabled"] is False

@@ -106,6 +106,7 @@ Set in `backend/.env` (see [`backend/.env.example`](backend/.env.example)). Neve
 | `BROWSER_REGISTRATIONS_PER_DAY` | No (`50`) | New browser profiles the API accepts per day |
 | `OPERATOR_ROLES` | No | Custom-claim roles allowed on operator endpoints (default `operator,supervisor,admin`) |
 | `ZONE_EDITOR_ROLES` | No | Roles allowed to create or change zones (default `supervisor,admin`); each must also be in `OPERATOR_ROLES` |
+| `FACE_MODEL_DIR` | No | Folder with `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` (OpenCV Zoo; not in the repo). Unset: Registered People works without face matching, and enrolling a photo answers `503` |
 | `CORS_ORIGINS` | No | Allowed frontend origins (default `http://localhost:3000`) |
 | `VAPID_PRIVATE_KEY` | No | Turns on phone and laptop notifications. Make one with `scripts/make_push_key.py`. A secret; empty means off |
 | `VAPID_SUBJECT` | No | Contact address push services see, `https://` or `mailto:` (default: the website) |
@@ -135,6 +136,9 @@ All errors use `{"error": {"code", "message", "details?"}}`. Timestamps are UTC;
 | `GET /v1/cameras/{camera_id}/zones/{zone_id}` | Browser | The current zone, or `404 zone_not_found` |
 | `GET /v1/worker/cameras/{camera_id}/zones` | Vision worker (`X-Worker-Key`) | Every current zone on the camera (the worker uses the enabled ones); empty list if none |
 | `PUT /v1/worker/cameras/{camera_id}/preview` | Vision worker (`X-Worker-Key`) | Raw `image/jpeg` body (≤ 512 KB) with optional `X-Captured-At`. Replaces the camera's latest preview frame, kept in memory only. `204` |
+| `GET /v1/worker/cameras/{camera_id}/identity` | GPU worker (session ingest token) | `{"enabled": bool, "model": ...}`: look for faces only while this session's owner has someone enrolled |
+| `POST /v1/worker/cameras/{camera_id}/identity` | GPU worker (session ingest token) | Face templates (≤ 5) and one face crop of the person behind one entry, or why there are none. `204`. The API decides who it was ([requirements §9](docs/requirements.md#9-registered-person-recognition)) |
+| `/v1/people…`, `/v1/identity`, `/v1/incidents/{id}/identity…` | Operator (people, faces, permissions, audit: supervisor/admin) | Registered People per browser profile: register, consent, delete, enrol or remove faces, permissions, site time zone, audit; identity notes and review per incident |
 | `GET /v1/cameras/{camera_id}/preview` | Browser | The latest preview JPEG, with `X-Preview-Age-Seconds` (by the API's clock) and `X-Captured-At`. `404 preview_not_available` before the first frame |
 | `GET /v1/push/config` | Operator | `{"public_key"}` for subscribing to notifications; `null` when they are not set up |
 | `PUT /v1/push/subscription` | Browser | Send new incidents to this browser (a `PushSubscription`). Repeat it to renew; it ends after 30 days without renewal. `204` |

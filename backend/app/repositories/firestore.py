@@ -9,8 +9,10 @@ Layout:
   browser_recovery/{sha256 of code}         an owner's current recovery code (hash only)
   browser_links/{sha256 of code}            a one-time device link code for an owner (hash only, 10 minutes)
   monitoring_sessions/{session_id}          a GPU session: its owner and the hash of its ingest token
-  browser_owners/{owner_id}/...             that owner's zones and Registered People records (people, cards,
-                                            permissions, people_pilot, checkins, incident_identity, people_audit)
+  browser_owners/{owner_id}/...             that owner's zones and Registered People records (people, people_faces,
+                                            permissions, people_site, identity_evidence, identity_crops, people_audit;
+                                            retired QR pilot, kept but no longer written: cards, people_pilot,
+                                            checkins, incident_identity)
 With FIRESTORE_COLLECTION_PREFIX every top-level name above starts with that prefix.
 
 Incidents, snapshots and zones carry `owner_id` (the browser owner). Every read here filters on it, so another

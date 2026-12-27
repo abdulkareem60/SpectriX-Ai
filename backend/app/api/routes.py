@@ -67,20 +67,21 @@ from ..schemas.incidents import (
 )
 from ..schemas.live import DetectionFrame, LiveVideo
 from ..schemas.people import (
-    Card,
-    CheckinReport,
-    EntryReport,
+    AuditList,
+    ConsentRequest,
+    FaceTemplate,
     IdentityList,
+    IdentityReport,
     IncidentIdentity,
     PeopleList,
     Permission,
     PermissionCreate,
     PersonCreate,
     PersonDetail,
-    Pilot,
-    PilotSave,
     ReviewRequest,
-    WorkerCheckinPoint,
+    Site,
+    SiteSave,
+    WorkerIdentitySetting,
 )
 from ..schemas.push import PushConfig, PushEndpoint, PushSubscribe
 from ..schemas.zones import WorkerZoneList, ZoneList, ZoneV1
@@ -554,23 +555,28 @@ def worker_session_end(source: Ingest, sessions: Sessions) -> Response:
     return Response(status_code=204)
 
 
-# ---------------------------------------------------------------- Registered People (pilot: one camera, one zone)
-# All of it belongs to this browser, like zones. Supervisors and admins make changes and see names; every operator
-# sees an incident's identity status and can review it.
+# ---------------------------------------------------------------- Registered People (face matching on the zone camera)
+# All of it belongs to this browser, like zones. Supervisors and admins register people, enrol faces, give permissions
+# and see the change log; every operator sees an incident's identity, its evidence and its permission result, and can
+# review it.
 People = Annotated[PeopleService, Depends(get_people_service)]
 PersonId = Annotated[str, Path(pattern=r"^per_[0-9a-f]{24}$")]
 PermissionId = Annotated[str, Path(pattern=r"^prm_[0-9a-f]{24}$")]
+FaceId = Annotated[str, Path(pattern=r"^fac_[0-9a-f]{24}$")]
+EventId = Annotated[str, Path(pattern=r"^[0-9a-f-]{36}$")]
+_IMAGE = {200: {"content": {"image/jpeg": {}}}, 404: {"description": "Not found"}}
+_PRIVATE = {"Cache-Control": "private, no-store"}
 
 
-@v1.get("/people/pilot", tags=["people"], response_model=Pilot | None)
-def get_pilot(browser: Browser, people: People) -> Pilot | None:
-    """The pilot's camera, zone and check-in spot, or null when it is not set up in this browser."""
-    return people.pilot(browser.owner_id)
+@v1.get("/people/site", tags=["people"], response_model=Site)
+def get_site(browser: Browser, people: People) -> Site:
+    """The site's time zone, used to check permission days and hours."""
+    return people.site(browser.owner_id)
 
 
-@v1.put("/people/pilot", tags=["people"], response_model=Pilot)
-def put_pilot(body: PilotSave, _: ZoneEditor, browser: Browser, people: People) -> Pilot:
-    return people.save_pilot(browser.owner_id, browser.browser_id, body)
+@v1.put("/people/site", tags=["people"], response_model=Site)
+def put_site(body: SiteSave, _: ZoneEditor, browser: Browser, people: People) -> Site:
+    return people.save_site(browser.owner_id, browser.browser_id, body)
 
 
 @v1.get("/people", tags=["people"], response_model=PeopleList)
@@ -580,27 +586,41 @@ def list_people(_: ZoneEditor, browser: Browser, people: People) -> PeopleList:
 
 @v1.post("/people", tags=["people"], response_model=PersonDetail, status_code=201)
 def register_person(body: PersonCreate, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
-    """Register an adult who agreed to the notice. This gives no permission and no card."""
+    """Register an adult who agreed, in person, to the face-matching notice. This gives no permission."""
     return people.register(browser.owner_id, browser.browser_id, body)
 
 
-@v1.post("/people/{person_id}/withdraw", tags=["people"], response_model=PersonDetail)
-def withdraw_person(person_id: PersonId, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
-    """Consent withdrawn: erases the name, the card and every permission. It cannot be undone."""
-    return people.withdraw(browser.owner_id, browser.browser_id, person_id)
+@v1.post("/people/{person_id}/consent", tags=["people"], response_model=PersonDetail)
+def give_consent(person_id: PersonId, body: ConsentRequest, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
+    """Record consent to face matching for someone registered under the retired QR pilot."""
+    return people.consent(browser.owner_id, browser.browser_id, person_id, body)
 
 
-@v1.post("/people/{person_id}/card", tags=["people"], response_model=Card)
-def issue_card(person_id: PersonId, response: Response, _: ZoneEditor, browser: Browser, people: People) -> Card:
-    """A new QR card, shown once. The person's earlier card stops working."""
-    response.headers["Cache-Control"] = "no-store"
-    return people.issue_card(browser.owner_id, browser.browser_id, person_id)
+@v1.delete("/people/{person_id}", tags=["people"], response_model=PersonDetail)
+def delete_person(person_id: PersonId, _: ZoneEditor, browser: Browser, people: People) -> PersonDetail:
+    """Erase the name, role, enrolled faces and permissions. It cannot be undone. Incidents keep their own records."""
+    return people.delete(browser.owner_id, browser.browser_id, person_id)
 
 
-@v1.post("/people/{person_id}/card/cancel", tags=["people"], status_code=204)
-def cancel_card(person_id: PersonId, _: ZoneEditor, browser: Browser, people: People) -> Response:
-    people.cancel_card(browser.owner_id, browser.browser_id, person_id)
+@v1.post("/people/{person_id}/faces", tags=["people"], response_model=FaceTemplate, status_code=201)
+async def enrol_face(person_id: PersonId, request: Request, _: ZoneEditor, browser: Browser, people: People,
+                     content_type: Annotated[str, Header()] = "") -> FaceTemplate:
+    """One photo of this person alone, facing the camera, as a raw image/jpeg or image/png body."""
+    if content_type.split(";")[0].strip().lower() not in ("image/jpeg", "image/png"):
+        raise ApiError(415, "unsupported_media_type", "Send the photo as a raw body with Content-Type: image/jpeg or image/png.")
+    body = await request.body()
+    return await asyncio.to_thread(people.enrol, browser.owner_id, browser.browser_id, person_id, body)
+
+
+@v1.delete("/people/{person_id}/faces/{face_id}", tags=["people"], status_code=204)
+def remove_face(person_id: PersonId, face_id: FaceId, _: ZoneEditor, browser: Browser, people: People) -> Response:
+    people.remove_face(browser.owner_id, browser.browser_id, person_id, face_id)
     return Response(status_code=204)
+
+
+@v1.get("/people/{person_id}/faces/{face_id}/image", tags=["people"], response_class=Response, responses=_IMAGE)
+def face_image(person_id: PersonId, face_id: FaceId, _: ZoneEditor, browser: Browser, people: People) -> Response:
+    return Response(content=people.face_image(browser.owner_id, person_id, face_id), media_type="image/jpeg", headers=_PRIVATE)
 
 
 @v1.post("/people/{person_id}/permissions", tags=["people"], response_model=Permission, status_code=201)
@@ -613,43 +633,58 @@ def revoke_permission(person_id: PersonId, permission_id: PermissionId, _: ZoneE
     return people.revoke(browser.owner_id, browser.browser_id, person_id, permission_id)
 
 
+@v1.get("/people/audit", tags=["people"], response_model=AuditList)
+def people_audit(_: ZoneEditor, browser: Browser, people: People) -> AuditList:
+    """Who changed people, faces, permissions, the time zone and reviews, newest first (browser IDs, never names)."""
+    return AuditList(items=people.audit(browser.owner_id))
+
+
 @v1.get("/identity", tags=["people"], response_model=IdentityList)
 def list_identity(browser: Browser, people: People,
                   ids: Annotated[str, Query(max_length=3000, pattern=r"^inc_[0-9a-f]{24}(,inc_[0-9a-f]{24}){0,99}$")]) -> IdentityList:
-    """Identity status of up to 100 of this browser's incidents. Incidents outside the pilot are left out."""
+    """Identity notes of up to 100 of this browser's incidents. Incidents without a note are left out."""
     return IdentityList(items=people.identities(browser.owner_id, ids.split(",")))
+
+
+@v1.get("/incidents/{incident_id}/identity", tags=["people"], response_model=IncidentIdentity)
+def incident_identity(incident_id: str, browser: Browser, people: People) -> IncidentIdentity:
+    """One incident's identity note with review detail: for an uncertain match, the closest registered person (not a match)."""
+    found = people.identities(browser.owner_id, [incident_id], detail=True)
+    if not found:
+        raise ApiError(404, "identity_not_found", "This incident has no identity note.")
+    return found[0]
+
+
+@v1.get("/incidents/{incident_id}/identity/faces/{event_id}", tags=["people"], response_class=Response, responses=_IMAGE)
+def incident_face(incident_id: str, event_id: EventId, browser: Browser, people: People) -> Response:
+    """The face the camera saw for that entry, as the worker cropped it."""
+    return Response(content=people.probe_image(browser.owner_id, incident_id, event_id), media_type="image/jpeg", headers=_PRIVATE)
+
+
+@v1.get("/incidents/{incident_id}/identity/reference", tags=["people"], response_class=Response, responses=_IMAGE)
+def incident_reference_face(incident_id: str, browser: Browser, people: People) -> Response:
+    """The enrolled photo of the matched (or nearly matched) person, to compare side by side. Only through the incident."""
+    return Response(content=people.reference_image(browser.owner_id, incident_id), media_type="image/jpeg", headers=_PRIVATE)
 
 
 @v1.post("/incidents/{incident_id}/identity/review", tags=["people"], response_model=IncidentIdentity)
 def review_identity(incident_id: str, body: ReviewRequest, browser: Browser, people: People) -> IncidentIdentity:
-    """The operator's own look at the snapshot: is this the person on the card? Any answer but "same person" makes the
-    incident "not confirmed"."""
+    """The operator's own look: is the face the camera saw this registered person? Any answer but "same person" removes
+    the name and the policy flag from the incident."""
     return people.review(browser.owner_id, browser.browser_id, incident_id, body.verdict)
 
 
-def _session_owner(source: IngestSource) -> str:
+@v1.get("/worker/cameras/{camera_id}/identity", tags=["worker"], response_model=WorkerIdentitySetting)
+def worker_identity_setting(camera_id: CameraId, source: Ingest, people: People) -> WorkerIdentitySetting:
+    """Whether to look for faces at all: only when this session's owner has someone enrolled. Says nothing else."""
+    return WorkerIdentitySetting(camera_id=camera_id, enabled=bool(source.owner_id) and people.matching_enabled(source.owner_id))
+
+
+@v1.post("/worker/cameras/{camera_id}/identity", tags=["worker"], status_code=204)
+def worker_identity(camera_id: CameraId, body: IdentityReport, source: Ingest, people: People, hub: Hub) -> Response:
+    """Face evidence of one entry, sent after its event (which has already alerted). The answer never says who it is."""
     if source.owner_id is None:
         raise ApiError(403, "session_required", "Registered People works only with a monitoring session.")
-    return source.owner_id
-
-
-@v1.get("/worker/cameras/{camera_id}/check-in", tags=["worker"], response_model=WorkerCheckinPoint)
-def worker_checkin_point(camera_id: CameraId, source: Ingest, people: People) -> WorkerCheckinPoint:
-    return people.worker_point(source.owner_id, camera_id)
-
-
-@v1.post("/worker/cameras/{camera_id}/check-ins", tags=["worker"], status_code=204)
-def worker_checkin(camera_id: CameraId, body: CheckinReport, source: Ingest, people: People) -> Response:
-    """A card read at the check-in spot. The answer never says whose card it is."""
-    people.record_checkin(_session_owner(source), camera_id, body)
-    return Response(status_code=204)
-
-
-@v1.post("/worker/cameras/{camera_id}/entries", tags=["worker"], status_code=204)
-def worker_entry(camera_id: CameraId, body: EntryReport, source: Ingest, people: People, hub: Hub) -> Response:
-    """How an entry links to a check-in. Sent after the event, which has already alerted."""
-    owner = _session_owner(source)
-    incident_id = people.record_entry(owner, camera_id, body)
-    if incident_id:
-        hub.publish("identity", {"incident_id": incident_id}, owner_id=owner)
+    incident_id = people.record_identity(source.owner_id, camera_id, body)
+    hub.publish("identity", {"incident_id": incident_id}, owner_id=source.owner_id)
     return Response(status_code=204)

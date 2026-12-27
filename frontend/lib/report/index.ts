@@ -1,13 +1,13 @@
 // Report files for the Reports page. They are made in the browser from the same saved incidents the API returns, so
 // nothing is uploaded or stored. The file libraries load only when a report is created.
 
-import { fetchEvidence, getPilot, listIdentities } from "../api";
+import { fetchEvidence, listIdentities } from "../api";
 import { SITE_NAME, cameraName, zoneName } from "../cameras";
 import { eventLabel, snapshotUri } from "../incidents";
 import { type Period, dateTimePKT, dayToInput, periodRange, periodText } from "../insights";
 import { PERIOD_LIMIT, readPeriod } from "../useIncidentPeriod";
 import type { Incident, IncidentStatus } from "@/types/incident";
-import type { IdentityStatus } from "@/types/people";
+import type { IncidentIdentity } from "@/types/people";
 
 export interface ReportChoices {
   format: "pdf" | "xlsx";
@@ -30,8 +30,8 @@ export interface Report {
   /** Things a reader must know before relying on the report. */
   notices: string[];
   pictures: Map<string, Picture>;
-  /** Registered People status by incident ID (never a name). null when it is not set up in this browser. */
-  identities: Map<string, IdentityStatus> | null;
+  /** Registered People notes by incident ID (the label is used, never a name). null when no incident has one. */
+  identities: Map<string, IncidentIdentity> | null;
 }
 
 export const matchesReport = (i: Incident, c: Pick<ReportChoices, "camera" | "zone" | "status">) =>
@@ -71,14 +71,12 @@ async function loadPictures(items: Incident[], getToken: () => Promise<string>, 
   return out;
 }
 
-/** Registered People statuses for the pilot zone's incidents; null when there is no pilot. */
-async function loadIdentities(items: Incident[], getToken: () => Promise<string>): Promise<Map<string, IdentityStatus> | null> {
-  const pilot = await getPilot(await getToken());
-  if (!pilot) return null;
-  const ids = items.filter((i) => i.camera_id === pilot.camera_id && i.zone_id === pilot.zone_id).map((i) => i.id);
-  const out = new Map<string, IdentityStatus>();
-  for (let n = 0; n < ids.length; n += 100) for (const f of await listIdentities(await getToken(), ids.slice(n, n + 100))) out.set(f.incident_id, f.status);
-  return out;
+/** Registered People notes of these incidents; null when none has one. */
+async function loadIdentities(items: Incident[], getToken: () => Promise<string>): Promise<Map<string, IncidentIdentity> | null> {
+  const ids = items.map((i) => i.id);
+  const out = new Map<string, IncidentIdentity>();
+  for (let n = 0; n < ids.length; n += 100) for (const f of await listIdentities(await getToken(), ids.slice(n, n + 100))) out.set(f.incident_id, f);
+  return out.size ? out : null;
 }
 
 /** Reads the incidents again (statuses as of now), builds the file and returns it. */
@@ -108,9 +106,9 @@ export async function createReport(
   if (choices.format === "xlsx") {
     try {
       identities = await loadIdentities(items, getToken);
-      if (identities) notices.push("Permission check comes from printed QR cards, which can be lent or copied. It is not proof of who entered.");
+      if (identities) notices.push("Who entered comes from automatic face matching, which can be wrong. Unknown and not identified do not mean authorised.");
     } catch {
-      notices.push("The permission checks couldn’t be read, so that column is left out. Create the report again to include it.");
+      notices.push("Who entered couldn’t be read, so that column is left out. Create the report again to include it.");
     }
   }
 

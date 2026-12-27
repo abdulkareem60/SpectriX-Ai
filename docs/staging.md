@@ -132,9 +132,9 @@ Production and staging must not share one API service: the private-monitoring AP
 
 Order: API, then website, then worker. To undo, go back in the reverse order. Snapshots stay readable in the Firebase console, in `staging_evidence`.
 
-## Registered people pilot
+## Registered people
 
-On **Registered people** (Supervisor): choose the camera and zone, draw the check-in spot outside the zone, register a test person, give a permission, and print the card at 100% size. Then, with monitoring on, stand alone on the spot, hold the card flat towards the camera for a second or two, and walk into the zone within 30 seconds. Use test names only.
+Face matching needs the two ONNX files on the API (`FACE_MODEL_DIR`) and on the GPU worker (`SPECTRIX_FACE_MODEL_DIR` at deploy). Neither is set on staging yet, so enrolling a photo answers "not set up". Enrol only people who agreed in person, and only after the face-data questions in [decisions](decisions.md) O19 are settled; use test people until then. A camera at head height, a metre or two from where people walk in, gives faces large enough to compare; a ceiling camera usually does not.
 
 ## Each testing session
 

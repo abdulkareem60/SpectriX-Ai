@@ -18,6 +18,8 @@ import modal
 HERE = Path(__file__).parent
 WORKER = HERE.parent / "worker"
 WEIGHTS = Path(os.environ.get("SPECTRIX_YOLO_WEIGHTS", WORKER / "models" / "yolo26s.pt"))
+# Registered People: a folder with the YuNet and SFace ONNX files (worker/nigah_worker/faces.py). Unset: no face matching.
+FACE_MODELS = os.environ.get("SPECTRIX_FACE_MODEL_DIR", "")
 APP_NAME, REGIONS = "spectrix-live", ["ap", "me"]
 # Dashboard cameras a device may publish as. Must match NEXT_PUBLIC_LIVE_CAMERAS on the website.
 CAMERAS = frozenset({"cam-staging", "cam-2", "cam-3", "cam-4"})
@@ -40,6 +42,8 @@ if modal.is_local():
     gpu_image = (gpu_image.add_local_file(WEIGHTS, "/models/model.pt").add_local_dir(WORKER / "nigah_worker", "/live/nigah_worker", ignore=["__pycache__"])
                  .add_local_dir(WORKER / "config/trackers", "/live/trackers").add_local_file(HERE / "cloud_worker.py", "/live/cloud_worker.py")
                  .add_local_file(HERE / "session.py", "/live/session.py"))
+    if FACE_MODELS:
+        gpu_image = gpu_image.add_local_dir(FACE_MODELS, "/models/faces")
     web_image = web_image.add_local_file(HERE / "session.py", "/live/session.py")
 app = modal.App(APP_NAME, secrets=[modal.Secret.from_name("custom-secret"), modal.Secret.from_name("spectrix-live-api")])
 store = modal.Dict.from_name(APP_NAME, create_if_missing=True)

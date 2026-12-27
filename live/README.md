@@ -44,6 +44,9 @@ Deploy and test (from the repository root, with Modal signed in):
 
 ```sh
 export MODAL_PYTHON=<python with modal> SPECTRIX_YOLO_WEIGHTS=<path to yolo26s.pt>
+# Optional, Registered People: a folder with the YuNet and SFace ONNX files, shipped to /models/faces.
+# Unset: the GPU worker never looks for faces (the API's FACE_MODEL_DIR must hold the same two files).
+export SPECTRIX_FACE_MODEL_DIR=<folder>
 python live/test_session.py
 LAB_SAMPLES=<folder with vtest.avi> sh live/run.sh run live/lab_api.py   # a few cents of Modal credit
 sh live/run.sh deploy live/app.py

@@ -4,70 +4,100 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { useConsoleData } from "@/components/console/ConsoleData";
 import type { Incident } from "@/types/incident";
-import type { IdentityStatus, IncidentIdentity, PermissionResult, Pilot, Permission } from "@/types/people";
+import type { IdentityStatus, IncidentIdentity, Permission, PermissionResult, Role } from "@/types/people";
 import { listIdentities, toApiError } from "./api";
 
-export const NOTICE_VERSION = "2026-12-24"; // must match backend/app/schemas/people.py
+export const NOTICE_VERSION = "2026-12-27"; // must match backend/app/schemas/people.py
 
+export const ROLE_LABEL: Record<Role, string> = { staff: "Staff", contractor: "Contractor" };
+export const DAY_LABEL = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Short words for lists. Never a name: lists can be seen over a shoulder. */
+export function identityLabel(i: IncidentIdentity): string {
+  if (i.status === "identified") return i.policy_exception ? "Not authorised" : i.permission === "authorised" ? "Authorised" : "Registered person";
+  return IDENTITY_LABEL[i.status];
+}
 export const IDENTITY_LABEL: Record<IdentityStatus, string> = {
-  valid_permission: "Valid permission",
-  invalid_permission: "No valid permission",
-  not_confirmed: "Not confirmed",
+  identified: "Registered person",
+  uncertain: "Uncertain match",
+  unknown: "Unknown person",
+  no_evidence: "Not identified",
 };
 
 export const PERMISSION_TEXT: Record<PermissionResult, string> = {
-  valid: "They had permission for this zone at that time.",
-  none: "They have no permission for this zone.",
-  not_started: "Their permission had not started yet.",
-  expired: "Their permission had expired.",
-  revoked: "Their permission had been revoked.",
+  authorised: "They were authorised for this zone at that time.",
+  wrong_zone: "They are authorised for other zones on this camera, not this one.",
+  outside_hours: "Their permission for this zone does not cover this day or time.",
+  not_started: "Their permission for this zone had not started yet.",
+  expired: "Their permission for this zone had expired.",
+  revoked: "Their permission for this zone had been revoked.",
+  no_permission: "They have no permission for this zone.",
 };
 
 const REASON_TEXT: Record<string, string> = {
-  no_check_in: "Nobody’s card was read for this person before they entered. They may be a registered person who did not check in, or someone else.",
-  check_in_expired: "A card was read, but more than 30 seconds before the entry.",
-  track_lost: "A card was read, but the camera lost sight of that person before the entry.",
-  people_too_close: "A card was read, but someone else came too close to tell the two people apart.",
-  card_seen_twice: "The same card was shown by more than one person, or one person showed two cards.",
-  check_in_not_received: "The check-in did not reach the server.",
-  check_in_mismatch: "The check-in belongs to another person on camera.",
-  unknown_card: "The card shown is not valid here. It may be cancelled or replaced.",
-  person_withdrawn: "The person withdrew their consent, so their name is no longer shown.",
-  entry_not_checked: "No check-in result has arrived for this entry.",
-  operator_rejected: "An operator reviewed the snapshot and did not confirm the person on the card.",
+  match: "The face matched one registered person clearly, and no one else came close.",
+  low_score: "The face resembles a registered person, but not closely enough to name them.",
+  close_to_another_person: "The face resembles two registered people about equally.",
+  one_sample: "Only one view of the face was clear, so a stricter match is needed and it was not reached.",
+  conflicting_entries: "Entries on this incident were matched to different people.",
+  no_match: "A face was seen clearly and it does not match anyone registered. It may be a visitor or someone not registered.",
+  no_one_enrolled: "Nobody had an enrolled face when this happened.",
+  no_face: "The camera did not see this person’s face clearly enough (turned away, covered or too far).",
+  face_too_small: "The face was too small in the picture to compare. A camera closer to head height would help.",
+  people_overlap: "Another person was too close to tell whose face was whose.",
+  track_lost: "The camera lost the person before it could see their face.",
+  model_mismatch: "The camera uses a different face model from the server, so its faces were not compared.",
+  not_reported: "No face check arrived from the camera for this entry.",
+  person_deleted: "The matched person’s record was deleted, so their name is no longer shown.",
+  operator_rejected: "An operator compared the faces and did not confirm the match.",
+  legacy_qr: "From the retired QR-card pilot. A printed card does not prove who entered, so no name is shown.",
 };
-export const reasonText = (reason: string): string => REASON_TEXT[reason] ?? "The check-in could not be linked to the person who entered.";
+export const reasonText = (reason: string): string => REASON_TEXT[reason] ?? "The person who entered could not be identified.";
 
 export type PermissionState = "active" | "upcoming" | "expired" | "revoked";
 export function permissionState(p: Permission, now: number): PermissionState {
   if (p.revoked_at) return "revoked";
   if (now < Date.parse(p.valid_from)) return "upcoming";
-  return now < Date.parse(p.valid_to) ? "active" : "expired";
+  return now < Date.parse(p.expires_at) ? "active" : "expired";
 }
 
-/** "2026-12-24T14:30" typed as Pakistan time, as RFC 3339; null when incomplete. */
-export const pktInputToIso = (value: string): string | null => (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) ? `${value.slice(0, 16)}:00+05:00` : null);
-export const isoToPktInput = (ms: number): string => new Date(ms + 5 * 3_600_000).toISOString().slice(0, 16);
+/** "Mon–Fri, 09:00–17:00" style text. */
+export function scheduleText(p: Pick<Permission, "days" | "start" | "end">): string {
+  const days = p.days.length === 7 ? "Every day" : p.days.join(",") === "0,1,2,3,4" ? "Mon–Fri" : p.days.map((d) => DAY_LABEL[d]).join(", ");
+  const hours = p.start === "00:00" && p.end === "24:00" ? "any time" : `${p.start}–${p.end}${p.end < p.start ? " (overnight)" : ""}`;
+  return `${days}, ${hours}`;
+}
 
-export const inPilot = (i: Incident, pilot: Pilot | null): boolean => !!pilot && i.camera_id === pilot.camera_id && i.zone_id === pilot.zone_id;
+/** A date-time as the site's local wall clock ("2026-12-27T09:00"), and back to an instant. */
+export function toSiteInput(ms: number, timeZone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(ms))
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+export function siteInputToIso(value: string, timeZone: string): string | null {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return null;
+  const guess = Date.parse(`${value.slice(0, 16)}:00Z`);
+  if (Number.isNaN(guess)) return null;
+  let ms = guess;
+  for (let i = 0; i < 3; i++) ms = guess - (Date.parse(`${toSiteInput(ms, timeZone)}:00Z`) - ms); // the zone's offset at that moment
+  return new Date(ms).toISOString();
+}
+export const siteTime = (iso: string, timeZone: string): string => toSiteInput(Date.parse(iso), timeZone).replace("T", " ");
 
-/**
- * Identity status of the given incidents, by incident ID. Only incidents on the pilot's camera and zone are asked for,
- * and only again when an incident changed or the server says a check-in result arrived.
- */
+/** Identity notes of the given incidents, by incident ID, asked for again when an incident changed or a note arrived. */
 export function useIdentities(items: Incident[]): Record<string, IncidentIdentity> {
   const { getToken } = useAuth();
-  const { live, pilot } = useConsoleData();
+  const { live } = useConsoleData();
   const [known, setKnown] = useState<Record<string, IncidentIdentity>>({});
   const asked = useRef(new Map<string, string>()); // incident -> version already asked for
   const [arrived, setArrived] = useState<Record<string, number>>({});
 
   useEffect(() => live?.onIdentity((m) => setArrived((a) => ({ ...a, [m.incident_id]: (a[m.incident_id] ?? 0) + 1 }))), [live]);
 
-  const wanted = useMemo(
-    () => items.filter((i) => inPilot(i, pilot)).slice(0, 100).map((i) => `${i.id}:${i.event_count}:${arrived[i.id] ?? 0}:${pilot?.updated_at}`).join(","),
-    [items, pilot, arrived],
-  );
+  const wanted = useMemo(() => items.slice(0, 100).map((i) => `${i.id}:${i.event_count}:${arrived[i.id] ?? 0}`).join(","), [items, arrived]);
   useEffect(() => {
     const todo = wanted.split(",").map((w) => [w.split(":", 1)[0], w]).filter(([id, version]) => id && asked.current.get(id) !== version);
     if (!todo.length) return;
@@ -85,14 +115,8 @@ export function useIdentities(items: Incident[]): Record<string, IncidentIdentit
 }
 
 const REFUSALS: Record<string, string> = {
-  zone_not_found: "Save the restricted zone on this camera first.",
-  spot_in_zone: "The check-in spot must be outside the restricted zone. Move it away from the zone’s edge.",
-  person_withdrawn: "This person has withdrawn their consent.",
-  too_many_people: "The pilot is limited to 50 people.",
-  not_the_pilot_zone: "Permissions can be given only for the pilot’s zone.",
-  permission_in_past: "The end time has already passed.",
-  permission_too_long: "A permission can last at most 90 days.",
-  nothing_to_review: "No check-in is linked to this incident.",
+  face_matching_unavailable: "Face matching is not set up on this server yet. Ask your administrator.",
+  too_many_people: "At most 50 people can be registered in this browser.",
 };
 /** A failed Registered People request, in words for the operator. */
 export function peopleError(e: unknown): string {

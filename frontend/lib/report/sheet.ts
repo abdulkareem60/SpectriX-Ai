@@ -1,6 +1,6 @@
 import { cameraName, zoneName } from "../cameras";
 import { eventLabel, shortId, snapshotUri } from "../incidents";
-import { IDENTITY_LABEL } from "../people";
+import { identityLabel } from "../people";
 import { type Report, statusLabel } from ".";
 import { type Cell, xlsx } from "./xlsx";
 import type { Incident } from "@/types/incident";
@@ -30,7 +30,7 @@ const COLUMNS: { head: string; width: number; value: (i: Incident) => Cell; note
 export function sheetReport({ items, choices, facts, notices, identities }: Report): Blob {
   const columns = COLUMNS.filter((c) => choices.notes || !c.note);
   if (identities)
-    columns.push({ head: "Permission check", width: 21, value: (i) => (identities.has(i.id) ? IDENTITY_LABEL[identities.get(i.id)!] : null) });
+    columns.push({ head: "Who entered", width: 21, value: (i) => (identities.has(i.id) ? identityLabel(identities.get(i.id)!) : null) });
   const bytes = xlsx([
     { name: "Incidents", table: true, widths: columns.map((c) => c.width), rows: [columns.map((c) => c.head), ...items.map((i) => columns.map((c) => c.value(i)))] },
     { name: "About this report", widths: [16, 90], rows: [...facts, ["Read this", "Detections are possible incidents until an operator reviews them."], ...notices.map((n): Cell[] => ["Notice", n])] },

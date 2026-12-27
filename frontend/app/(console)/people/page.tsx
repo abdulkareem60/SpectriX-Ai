@@ -7,7 +7,7 @@ import { card } from "@/components/insights/InsightsControls";
 import { isSupervisor } from "@/components/navigation";
 import PeopleManager from "@/components/people/PeopleManager";
 
-/** Registered People pilot: one camera and zone, printed QR cards, operator review. The API decides access. */
+/** Registered People: register, enrol faces, give permissions. Supervisors and administrators only; the API decides access. */
 export default function PeoplePage() {
   const { state: auth } = useAuth();
   const allowed = auth.status === "signed-in" && isSupervisor(auth.role);

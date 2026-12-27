@@ -16,10 +16,11 @@ Rules: research findings and proposals are never requirements until approved her
 
 ## Approved
 
-**None recorded.** No source contains an explicit approval by the owner of a specific project decision. When the owner approves one, add it here with the quote, date and where it was said (chat, PR comment, commit).
+When the owner approves a decision, add it here with the quote, date and where it was said (chat, PR comment, commit).
 
 | # | Decision | Date | Owner's words | Where |
 |---|---|---|---|---|
+| P1 | First Registered People use case: flag a registered contractor or staff member seen in an area, or at a time, they are not authorised for. The QR-card check-in pilot (C10) is retired | 2026-12-27 | "I have chosen the first Registered People use case: detect when a registered contractor or staff member appears in an area, or at a time, for which they are not authorised. The existing QR-card/check-in workflow is not the product direction." | Owner's task message to Claude Code, 2026-12-27 |
 
 ## Audit of the former A-rows (2026-12-26)
 
@@ -52,7 +53,8 @@ Teammate reviews found (Hania approved PRs #1, #3, #4, #5) are code reviews of t
 | C7 | Default detector YOLO26s + ByteTrack (`fuse_score` off), every frame processed | 2026-11-14 | [accuracy-evaluation](accuracy-evaluation.md#current-results), commit `aeae9f0`; Hania approved PR #3 containing it | Chosen on 2 recorded clips only |
 | C8 | Shared staging on free plans: Vercel Hobby, Render Free, Firebase Spark | 2026-11-29 | [staging.md](staging.md), commits `04fec9d`, `22df25c` | PR #6 was closed; the commits reached `staging` directly |
 | C9 | Live monitoring through LiveKit Cloud + one Modal GPU: 60 min per session, stop after 2 min without a camera, 3 GPU hours a day | 2026-12-18 | [live/README.md](../live/README.md), `live/session.py` | From the Phase 0 trial |
-| C10 | **Registered People pilot** (printed QR card, one camera and zone, no face data; a match is a hint and never delays an alert) | 2026-12-24 | commits `15c2b75`, `265f098`; [requirements §9](requirements.md#9-registered-person-recognition) | **A pilot only.** Not an approved long-term Registered People requirement (O17). Not tested on a real camera |
+| C10 | **Superseded by P1 and C14** (when merged). Registered People pilot (printed QR card, one camera and zone, no face data; a match is a hint and never delays an alert) | 2026-12-24 | commits `15c2b75`, `265f098` | Still what `staging` runs until C14 is merged. Not tested on a real camera |
+| C14 | Registered People by **face matching on the zone camera** (OpenCV YuNet + SFace): the worker samples the entering person's own face for 4 s after the alert; the API compares with enrolled templates and checks permission (camera, zone, days, hours, start, expiry) in the site time zone. Identified / uncertain / unknown / no evidence stay distinct; only a clear match is named | 2026-12-27 | Local branch `feature/people-identity` (**not pushed**); [requirements §9](requirements.md#9-registered-person-recognition) | Method chosen by Claude Code under P1, **not owner-approved** (O7). Biometric data: consent and DPIA needed (O19). Not tested on a real camera |
 | C11 | Zone-entry incidents per person, with these rule behaviours and limits (below) | 2026-12-24 | `worker/nigah_worker/rules.py`, `worker/tests/test_rules.py`, commit `19fdedc` | See "C11 in detail" |
 | C12 | Staging Render API deploys by hand (auto-deploy off) | 2026-12-24 | [render.yaml](../render.yaml) | Whether the service exists is unverified |
 | C13 | Phone/laptop alerts use Web Push (VAPID) | 2026-12-20 | commit `5a1385c` | Real-device test not recorded |
@@ -85,7 +87,7 @@ Known limits, so the claim is **not** "every person always gets exactly one inci
 | O4 | Media storage provider and **snapshot retention** | Snapshots are in Firestore today (C2); no retention set |
 | O5 | Alert channel beyond the app (email, messaging) | Web Push exists (C13) |
 | O6 | Production hosting and deployment method | project-brief §9 |
-| O7 | Face recognition and fall-detection models | **Face recognition is not approved or built** |
+| O7 | Face recognition and fall-detection models | Face matching for Registered People is built on a local branch (C14), not approved; fall detection not built |
 | O8 | Is Ultralytics' AGPL-3.0 licence acceptable? | project-brief §4 |
 | O9 | When to migrate the old `nigah*` identifiers | C6 |
 | O10 | Make CI a required check on `main`; add frontend CI | CONTRIBUTING: "until an admin adds them" |
@@ -95,5 +97,7 @@ Known limits, so the claim is **not** "every person always gets exactly one inci
 | O14 | Confirm the 12-feature scope (former A1) | Documented as team-agreed in the brief |
 | O15 | Confirm the contract-change rule (former A5) | Documented in brief and CONTRIBUTING; not enforced |
 | O16 | Confirm "merge commit only, merge not rebase" (former A6) | Ruleset still allows squash and rebase |
-| O17 | Long-term Registered People approach | Only the QR pilot exists (C10). Face recognition: O7 |
+| O17 | Long-term Registered People approach | **Superseded** by P1 (use case) and O7/C14 (method) |
+| O19 | Face data rules before real people are enrolled: legal basis and consent text, DPIA, retention of face crops, who may enrol | Biometric data is special-category (GDPR Art. 9; ICO guidance); Pakistan's data-protection bill is a draft |
+| O20 | Public website says "No face recognition" (Home, Platform, Pricing, Solutions) | True for staging today; false once C14 is enabled. Change before enabling it |
 | O18 | Confirm private monitoring per browser profile (former A7–A10) | Implemented as C5; the proposal's "Approved" line is not an owner approval record |

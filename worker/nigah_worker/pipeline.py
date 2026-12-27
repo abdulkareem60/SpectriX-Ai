@@ -54,7 +54,7 @@ class EvidenceSink(Protocol):
 
 
 class IdentitySink(Protocol):
-    """Links check-ins at the check-in spot to entries (see checkin.py). Called after the entries were published."""
+    """Collects face evidence of the person behind each entry (see faces.py). Called after the entries were published."""
 
     def observe(self, image: np.ndarray, people: list[TrackedPerson], now: datetime, width: int, height: int, session: str,
                 entries: list[tuple[ZoneEntry, dict[str, Any]]]) -> None: ...
@@ -144,11 +144,11 @@ def run_pipeline(
                 inside = {p.track_id for p in people if any(rule.is_inside(p.track_id, z.id) for z in rule.zones)}
                 detections.submit(detection_payload(frame.index, frame.captured_at, datetime.now(UTC), w, h, people, inside, rule.zones))
 
-            if identity is not None:  # after the alerts and boxes; a failure here only means "Not confirmed"
+            if identity is not None:  # after the alerts and boxes; a failure here only means "no identity note"
                 try:
                     identity.observe(frame.image, people, frame.captured_at, w, h, session_id, published)
                 except Exception:
-                    log.exception("Check-in linking failed on this frame; alerts are not affected")
+                    log.exception("Face evidence failed on this frame; alerts are not affected")
 
             # Events are already handed to the publisher above, so the preview never delays an alert.
             preview_due = preview is not None and preview.due()
