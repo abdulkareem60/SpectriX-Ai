@@ -5,6 +5,7 @@ import { useAuth } from "@/components/AuthProvider";
 import type { Incident, IncidentStatus } from "@/types/incident";
 import { type ApiError, listIncidents, toApiError } from "./api";
 import type { LiveStream } from "./live";
+import { everyWhileVisible } from "@/lib/visibleTimer";
 
 export type IncidentsState =
   | { phase: "loading" }
@@ -65,8 +66,7 @@ export function useIncidents({ limit, status, cameraId, occurredFrom, occurredTo
     if (auth.status !== "signed-in") return;
     queueMicrotask(() => void load(true));
     if (!refreshMs) return;
-    const timer = setInterval(() => void load(false), refreshMs);
-    return () => clearInterval(timer);
+    return everyWhileVisible(() => void load(false), refreshMs);
     // authKey changes on sign-in/out or a different user; `auth` itself changes on every token refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authKey, load, refreshMs]);

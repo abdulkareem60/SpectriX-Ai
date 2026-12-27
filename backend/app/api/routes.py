@@ -45,7 +45,7 @@ from ..dependencies import (
     get_session_registry,
     get_zone_service,
 )
-from ..errors import ApiError, error_body
+from ..errors import ApiError, error_body, storage_error
 from ..repositories.base import IncidentRepository
 from ..schemas.browsers import (
     BrowserInfo,
@@ -120,8 +120,9 @@ v1 = APIRouter(prefix="/v1")
 def health(repo: Annotated[IncidentRepository, Depends(get_repository)]) -> JSONResponse:
     try:
         repo.ping()
-    except Exception:
-        return JSONResponse(error_body("storage_unavailable", "Storage is not reachable."), status_code=503)
+    except Exception as exc:
+        code, message = storage_error(exc)
+        return JSONResponse(error_body(code, message), status_code=503)
     return JSONResponse({"status": "ok", "storage": "ok"})
 
 

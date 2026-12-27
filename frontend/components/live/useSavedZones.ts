@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../AuthProvider";
 import { listZones } from "@/lib/api";
 import type { SavedZones } from "@/lib/zoneState";
+import { everyWhileVisible } from "@/lib/visibleTimer";
 
 const REFRESH_MS = 30_000;
 
@@ -37,13 +38,10 @@ export function useSavedZones(cameras: string[]): Record<string, SavedZones> {
       );
     };
     void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    const onShow = () => document.visibilityState === "visible" && void load();
-    document.addEventListener("visibilitychange", onShow);
+    const stop = everyWhileVisible(() => void load(), REFRESH_MS);
     return () => {
       alive = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onShow);
+      stop();
     };
   }, [signedIn, key, getToken]);
 

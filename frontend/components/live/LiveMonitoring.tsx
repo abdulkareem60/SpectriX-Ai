@@ -35,6 +35,7 @@ import { type ZoneLine, zoneLine } from "@/lib/zoneState";
 import AddPhoneDialog from "./AddPhoneDialog";
 import StatusChip, { type Tone } from "./StatusChip";
 import { useSavedZones } from "./useSavedZones";
+import { everyWhileVisible } from "@/lib/visibleTimer";
 
 /** Pictures wait this long on screen so their own boxes arrive first (measured in the Phase 0 trial). */
 const PLAYOUT_DELAY_S = 0.25;
@@ -119,10 +120,10 @@ export default function LiveMonitoring() {
   useEffect(() => {
     if (!signedIn) return;
     const first = setTimeout(() => void refresh(), 0);
-    const t = setInterval(() => void refresh(), 3000);
+    const stop = everyWhileVisible(() => void refresh(), 3000);
     return () => {
       clearTimeout(first);
-      clearInterval(t);
+      stop();
     };
   }, [signedIn, refresh]);
 

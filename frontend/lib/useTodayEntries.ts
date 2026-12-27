@@ -9,6 +9,7 @@ import type { LiveStream } from "./live";
 import { entriesByZone, mergeIncidents, type ZoneEntries } from "./peopleCount";
 import { useNow } from "./time";
 import { readPeriod } from "./useIncidentPeriod";
+import { everyWhileVisible } from "@/lib/visibleTimer";
 
 // Pushed incidents keep the count current, so today's list is read again only rarely: every read costs one database
 // read per incident of the day.
@@ -45,8 +46,7 @@ export function useTodayEntries(live: LiveStream | null): { state: TodayEntries;
 
   useEffect(() => {
     queueMicrotask(() => void load());
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(timer);
+    return everyWhileVisible(() => void load(), REFRESH_MS);
   }, [load]);
 
   useEffect(() => {

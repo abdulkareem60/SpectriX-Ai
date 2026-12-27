@@ -32,6 +32,12 @@ const STATUS_MESSAGES: Record<number, string> = {
   503: "SpectriX Ai is temporarily unavailable. Try again in a moment.",
 };
 
+/** Server refusals that need their own words: the plain status text would hide what is wrong. */
+const CODE_MESSAGES: Record<string, string> = {
+  storage_limit_reached: "SpectriX Ai’s database has reached its usage limit, so nothing can be loaded or saved, new alerts included. It resets by itself; try again later.",
+  storage_unavailable: "SpectriX Ai can’t reach its database right now. Try again in a few minutes.",
+};
+
 /** `message` is written for operators and safe to show. `detail` is for developers: never put it on the page. */
 export class ApiError extends Error {
   constructor(
@@ -40,7 +46,7 @@ export class ApiError extends Error {
     public readonly status?: number,
     public readonly code?: string,
   ) {
-    super((kind === "server" && status && STATUS_MESSAGES[status]) || MESSAGES[kind]);
+    super((code && CODE_MESSAGES[code]) || (kind === "server" && status && STATUS_MESSAGES[status]) || MESSAGES[kind]);
     this.name = "ApiError";
   }
 }
