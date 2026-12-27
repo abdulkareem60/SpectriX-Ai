@@ -28,6 +28,9 @@ ui-debug.log
 !frontend/public/footage/staff-parking.mp4
 !frontend/public/footage/main-lobby.mp4
 !frontend/public/footage/south-entrance.mp4
+# Exception: the website hero clip, rendered from licensed Pexels stock (see /credits). Never our own footage.
+!frontend/public/marketing/hero-1280.mp4
+!frontend/public/marketing/hero-mobile.mp4
 *.avi
 *.mkv
 *.pt

@@ -124,6 +124,27 @@
   --color-ui-solid: #65d9e8; /* main button, same in both themes */
   --color-ui-on-solid: #10262f;
 
+  /* Public website (app/(marketing)); light only, see .mk below */
+  --color-ink: #0b1017;
+  --color-ink-raised: #121c28;
+  --color-ink-line: #263342;
+  --color-on-ink: #f8f9f7;
+  --color-on-ink-muted: #a9b4c2;
+  --color-brand-tint: #e3f1f3;
+  --color-brand-hover: #085a69;
+  --color-line-strong: #b9c2c8;
+  --color-detect-person: #65d9e8;
+  --color-detect-zone: #f1c46f;
+  --color-detect-alert: #ff6b6b;
+  --color-status-early: #0b6e49;
+  --color-status-early-bg: #dcf5ea;
+  --color-status-dev: #845400;
+  --color-status-dev-bg: #fdf0d5;
+  --color-status-planned: #4a5c6f;
+  --color-status-planned-bg: #e6edf4;
+  --color-status-alert: #8f1d18;
+  --color-status-alert-bg: #fbe4e3;
+
   --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
@@ -141,6 +162,32 @@ body {
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+/* Public website: always the light palette, whatever theme the console last used. */
+.mk {
+  --bg: #f8f9f7;
+  --card: #ffffff;
+  --raised: #eef1ee;
+  --line: #dce1e3;
+  --fg: #101c2c;
+  --fg2: #4a5868;
+  --fg3: #5c6979;
+  --brand: #0a6c7e;
+  --float: 0 16px 48px rgba(16, 28, 44, 0.1);
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk *,
+  .mk *::before,
+  .mk *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Operator console */
