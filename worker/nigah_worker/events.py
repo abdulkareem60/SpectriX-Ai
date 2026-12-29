@@ -48,3 +48,33 @@ def build_event(entry: ZoneEntry, camera_id: str, session_id: str) -> dict[str, 
         "occurred_at": utc_rfc3339(entry.occurred_at),
         "detection_score": round(min(max(entry.score, 0.0), 1.0), 4),
     }
+
+
+WEAPON_EVENT_TYPE = "weapon_detected"
+WEAPON_SCHEMA_VERSION = "2.0"
+
+
+def build_weapon_event(
+    weapon_class: str,
+    score: float,
+    occurred_at: datetime,
+    camera_id: str,
+    session_id: str,
+    occurrence_id: str,
+) -> dict[str, Any]:
+    """Build one v2 weapon event with a stable key for one detection occurrence."""
+    if weapon_class not in ("gun", "knife"):
+        raise ValueError("weapon_class must be 'gun' or 'knife'")
+    if not occurrence_id or not occurrence_id.strip():
+        raise ValueError("occurrence_id must not be empty")
+
+    return {
+        "schema_version": WEAPON_SCHEMA_VERSION,
+        "event_id": str(uuid.uuid4()),
+        "idempotency_key": f"{camera_id}:{session_id}:weapon:{occurrence_id}",
+        "event_type": WEAPON_EVENT_TYPE,
+        "camera_id": camera_id,
+        "weapon_class": weapon_class,
+        "occurred_at": utc_rfc3339(occurred_at),
+        "detection_score": round(min(max(score, 0.0), 1.0), 4),
+    }

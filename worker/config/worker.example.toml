@@ -71,3 +71,11 @@ enabled = false          # true: attach a snapshot of the analysed frame (zone a
 max_width = 640
 jpeg_quality = 80
 save_dir = "runtime/evidence"   # local copy of every snapshot; empty to keep none
+
+[weapon_detector]
+enabled = false
+model = "models/weapon_onnx_candidate.onnx"
+confidence = 0.40
+nms_iou = 0.45
+image_size = 640
+frame_interval = 3

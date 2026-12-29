@@ -11,3 +11,4 @@ lap==0.5.14
 httpx==0.28.1
 pydantic==2.14.3
 pydantic-settings==2.16.2
+onnxruntime==1.32.0

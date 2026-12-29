@@ -34,7 +34,7 @@ log = logging.getLogger("nigah_worker")
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="nigah_worker", description="SpectriX Ai restricted-zone vision worker")
     p.add_argument("--config", default="config/worker.example.toml")
-    p.add_argument("--source", choices=["file", "webcam", "rtsp"], help="override source.type")
+    p.add_argument("--source", choices=["file", "webcam", "rtsp", "http"], help="override source.type")
     p.add_argument("--video", help="override source.path (implies --source file)")
     p.add_argument("--webcam-index", type=int, help="override source.device_index (implies --source webcam)")
     p.add_argument("--no-realtime", action="store_true", help="process a file as fast as possible")
@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, _on_signal)
 
     try:
-        source = open_source(src, stop)
+        source = open_source(src, stop, http_url=env.nigahsense_http_url or None)
     except SourceError as e:
         log.error("%s", e)
         return 2
@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args, cfg, env, source, stop: threading.Event, resources: contextlib.ExitStack) -> int:
-    from .detection import YoloPersonTracker
+    from .detection import OnnxWeaponDetector, YoloPersonTracker
 
     remote = None
     try:
@@ -123,6 +123,21 @@ def _run(args, cfg, env, source, stop: threading.Event, resources: contextlib.Ex
     except Exception as e:  # missing/corrupt weights, bad device string, no network, not signed in to Modal
         log.error("Could not load detector %s: %s", cfg.detector.model, e)
         return 2
+
+    weapon_detector = None
+    if cfg.weapon_detector.enabled:
+        w = cfg.weapon_detector
+        try:
+            weapon_detector = OnnxWeaponDetector(
+                w.model, w.confidence, w.nms_iou, w.image_size
+            )
+        except Exception as e:
+            log.error("Could not load weapon detector %s: %s", w.model, e)
+            return 2
+        log.info(
+            "Weapon detection on: model %s | confidence %.2f | every %d processed frame(s)",
+            w.model, w.confidence, w.frame_interval,
+        )
 
     sync: ZoneSync | None = None
     if cfg.camera.zones_source == "api":
@@ -217,6 +232,8 @@ def _run(args, cfg, env, source, stop: threading.Event, resources: contextlib.Ex
             fps_hint=lambda: source.fps, max_frames=args.max_frames,
             zone_update=sync.take_update if sync else None, frame_check=sync.check_frame if sync else None,
             preview=preview, detections=detections, evidence=evidence,
+            weapon_detector=weapon_detector,
+            weapon_frame_interval=cfg.weapon_detector.frame_interval,
         )
         log.info("Done: %d frames read, %d processed in %.1fs, up to %d people at once, %d event(s) emitted",
                  stats.frames_read, stats.frames_processed, stats.seconds, stats.max_people, len(stats.events))

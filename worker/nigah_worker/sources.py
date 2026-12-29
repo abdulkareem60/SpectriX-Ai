@@ -173,6 +173,35 @@ class RtspSource(_LiveSource):
         ])
 
 
+class HttpSource(_LiveSource):
+    """HTTP/MJPEG camera source with the same reconnect policy as RTSP."""
+
+    def __init__(
+        self,
+        cfg: SourceConfig,
+        stop: threading.Event | None = None,
+        url: str | None = None,
+    ) -> None:
+        super().__init__(cfg, stop)
+        self._url = url or os.environ.get(cfg.url_env, "")
+        if not self._url:
+            raise SourceError(
+                f"HTTP source selected but environment variable "
+                f"{cfg.url_env} is empty"
+            )
+        self.describe = f"HTTP camera ({_redact(self._url)})"
+
+    def _open(self) -> cv2.VideoCapture:
+        return cv2.VideoCapture(
+            self._url,
+            cv2.CAP_FFMPEG,
+            [
+                cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
+                cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000,
+            ],
+        )
+
+
 class LatestFrameReader:
     """Reads a live camera on its own thread and gives the pipeline only the newest frame.
 
@@ -184,7 +213,7 @@ class LatestFrameReader:
     boxes to the live video. A reconnect is still reported (`restarted`) even if that exact frame was skipped.
     """
 
-    def __init__(self, source: "WebcamSource | RtspSource", stop: threading.Event | None = None, report_every_seconds: float = 30.0) -> None:
+    def __init__(self, source: "WebcamSource | RtspSource | HttpSource", stop: threading.Event | None = None, report_every_seconds: float = 30.0) -> None:
         self._source = source
         self._stop = stop or threading.Event()
         self._report_every = report_every_seconds
@@ -264,8 +293,19 @@ def _redact(url: str) -> str:
     return url
 
 
-def open_source(cfg: SourceConfig, stop: threading.Event | None = None) -> "FileSource | WebcamSource | RtspSource | LatestFrameReader":
+def open_source(
+    cfg: SourceConfig,
+    stop: threading.Event | None = None,
+    http_url: str | None = None,
+) -> FileSource | WebcamSource | RtspSource | HttpSource | LatestFrameReader:
     if cfg.type == "file":
         return FileSource(cfg.path or "", realtime=cfg.realtime, loop=cfg.loop, stop=stop)
-    live: WebcamSource | RtspSource = WebcamSource(cfg, stop) if cfg.type == "webcam" else RtspSource(cfg, stop)
+
+    if cfg.type == "webcam":
+        live = WebcamSource(cfg, stop)
+    elif cfg.type == "http":
+        live = HttpSource(cfg, stop, url=http_url)
+    else:
+        live = RtspSource(cfg, stop)
+
     return LatestFrameReader(live, stop) if cfg.latest_frame_only else live

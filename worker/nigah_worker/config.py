@@ -31,16 +31,16 @@ class CameraConfig(_Strict):
 
 
 class SourceConfig(_Strict):
-    type: Literal["file", "webcam", "rtsp"] = "file"
+    type: Literal["file", "webcam", "rtsp", "http"] = "file"
     # file
     path: str | None = None
-    realtime: bool = True  # pace file playback to its frame rate, like a live camera
+    realtime: bool = True
     loop: bool = False
     # webcam
     device_index: int = Field(default=0, ge=0)
-    # rtsp: the URL (often containing a password) is read from this environment variable, never from the file
+    # Network camera URL is read from this environment variable, never from the TOML file.
     url_env: str = "NIGAHSENSE_RTSP_URL"
-    # webcam/rtsp reconnect policy
+    # webcam/network source reconnect policy
     reconnect_initial_seconds: float = Field(default=1.0, gt=0)
     reconnect_max_seconds: float = Field(default=30.0, gt=0)
     max_reconnect_attempts: int = Field(default=0, ge=0, description="0 = keep trying until stopped")
@@ -54,7 +54,6 @@ class SourceConfig(_Strict):
         if self.type == "file" and not self.path:
             raise ValueError("source.path is required when source.type = 'file'")
         return self
-
 
 class DetectorConfig(_Strict):
     model: str = "models/yolo26s.pt"
@@ -71,6 +70,15 @@ class DetectorConfig(_Strict):
     remote_jpeg_quality: int = Field(default=90, ge=50, le=100)
     remote_max_minutes: float = Field(default=15.0, gt=0, le=60)  # the worker stops then, so a forgotten run cannot use up credits
     remote_regions: list[str] | None = None  # Modal regions for the T4; None uses modal_gpu.REGIONS. A named one such as "ap-southeast" costs more per hour.
+
+
+class WeaponDetectorConfig(_Strict):
+    enabled: bool = False
+    model: str = "models/weapon_onnx_candidate.onnx"
+    confidence: Unit = 0.40
+    nms_iou: Unit = 0.45
+    image_size: int = Field(default=640, ge=160, le=1920)
+    frame_interval: int = Field(default=3, ge=1)
 
 
 class ZoneConfig(_Strict):
@@ -127,6 +135,7 @@ class WorkerConfig(_Strict):
     camera: CameraConfig
     source: SourceConfig
     detector: DetectorConfig = DetectorConfig()
+    weapon_detector: WeaponDetectorConfig = WeaponDetectorConfig()
     zones: list[ZoneConfig] = Field(default_factory=list)
     rule: RuleConfig = RuleConfig()
     output: OutputConfig = OutputConfig()
@@ -158,6 +167,7 @@ class WorkerEnv(BaseSettings):
     nigahsense_worker_key: SecretStr = SecretStr("")
     nigahsense_request_timeout_seconds: float = 10.0
     nigahsense_max_send_attempts: int = 8
+    nigahsense_http_url: str = ""
 
 
 def load_config(path: str | Path) -> WorkerConfig:

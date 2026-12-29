@@ -70,3 +70,134 @@ class YoloPersonTracker:
 
     def describe(self) -> str:
         return f"{self._model_path} on {self._device or 'auto'} (conf {self._conf}, tracker {self._tracker})"
+
+
+@dataclass(frozen=True)
+class WeaponDetection:
+    weapon_class: str
+    box: tuple[float, float, float, float]
+    score: float
+
+
+class OnnxWeaponDetector:
+    """Independent CPU ONNX detector for gun and knife classes."""
+
+    CLASS_NAMES = {0: "gun", 3: "knife"}
+
+    def __init__(
+        self,
+        model: str,
+        confidence: float = 0.40,
+        nms_iou: float = 0.45,
+        image_size: int = 640,
+    ) -> None:
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+        if not 0.0 <= nms_iou <= 1.0:
+            raise ValueError("nms_iou must be between 0 and 1")
+        if image_size <= 0:
+            raise ValueError("image_size must be positive")
+
+        import onnxruntime as ort
+
+        self._model_path = model
+        self._confidence = confidence
+        self._nms_iou = nms_iou
+        self._image_size = image_size
+        self._session = ort.InferenceSession(
+            model, providers=["CPUExecutionProvider"]
+        )
+        self._input_name = self._session.get_inputs()[0].name
+        self._output_name = self._session.get_outputs()[0].name
+
+    def update(self, frame: np.ndarray) -> list[WeaponDetection]:
+        import cv2
+
+        if frame is None or frame.ndim != 3 or frame.shape[2] != 3:
+            raise ValueError("frame must be a valid BGR image")
+
+        original_h, original_w = frame.shape[:2]
+        size = self._image_size
+        scale = min(size / original_w, size / original_h)
+        resized_w = round(original_w * scale)
+        resized_h = round(original_h * scale)
+
+        resized = cv2.resize(frame, (resized_w, resized_h))
+        pad_x = (size - resized_w) // 2
+        pad_y = (size - resized_h) // 2
+        canvas = np.full((size, size, 3), 114, dtype=np.uint8)
+        canvas[pad_y:pad_y + resized_h, pad_x:pad_x + resized_w] = resized
+
+        rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+        tensor = np.ascontiguousarray(
+            rgb.transpose(2, 0, 1)[None], dtype=np.float32
+        ) / 255.0
+
+        raw = self._session.run(
+            [self._output_name], {self._input_name: tensor}
+        )[0]
+
+        if raw.ndim != 3 or raw.shape[0] != 1 or raw.shape[1] != 8:
+            raise ValueError(f"Unexpected weapon model output shape: {raw.shape}")
+
+        predictions = raw[0].T
+        candidates: dict[str, list[tuple[list[float], float]]] = {
+            "gun": [],
+            "knife": [],
+        }
+
+        for row in predictions:
+            class_scores = row[4:]
+            class_id = int(np.argmax(class_scores))
+            score = float(class_scores[class_id])
+
+            weapon_class = self.CLASS_NAMES.get(class_id)
+            if weapon_class is None or score < self._confidence:
+                continue
+
+            center_x, center_y, box_w, box_h = map(float, row[:4])
+            x1 = (center_x - box_w / 2 - pad_x) / scale
+            y1 = (center_y - box_h / 2 - pad_y) / scale
+            x2 = (center_x + box_w / 2 - pad_x) / scale
+            y2 = (center_y + box_h / 2 - pad_y) / scale
+
+            x1 = max(0.0, min(float(original_w), x1))
+            y1 = max(0.0, min(float(original_h), y1))
+            x2 = max(0.0, min(float(original_w), x2))
+            y2 = max(0.0, min(float(original_h), y2))
+
+            if x2 <= x1 or y2 <= y1:
+                continue
+
+            candidates[weapon_class].append(
+                ([x1, y1, x2 - x1, y2 - y1], score)
+            )
+
+        detections: list[WeaponDetection] = []
+        for weapon_class, items in candidates.items():
+            if not items:
+                continue
+
+            boxes = [item[0] for item in items]
+            scores = [item[1] for item in items]
+            kept = cv2.dnn.NMSBoxes(
+                boxes, scores, self._confidence, self._nms_iou
+            )
+
+            for index in np.asarray(kept).reshape(-1):
+                x, y, w, h = boxes[int(index)]
+                detections.append(
+                    WeaponDetection(
+                        weapon_class=weapon_class,
+                        box=(x, y, x + w, y + h),
+                        score=scores[int(index)],
+                    )
+                )
+
+        return sorted(detections, key=lambda item: item.score, reverse=True)
+
+    def describe(self) -> str:
+        return (
+            f"{self._model_path} on CPU "
+            f"(conf {self._confidence}, NMS IoU {self._nms_iou})"
+        )

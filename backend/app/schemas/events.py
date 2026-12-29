@@ -10,7 +10,7 @@ IdStr = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
 IdempotencyKey = Annotated[str, StringConstraints(min_length=8, max_length=200, pattern=r"^[A-Za-z0-9:._-]+$")]
 EvidenceUri = Annotated[str, StringConstraints(max_length=1024, pattern=r"^(gs://|s3://|https://|evidence/)[^\s]+$")]
 
-EventType = Literal["restricted_zone_entry"]
+EventType = Literal["restricted_zone_entry", "weapon_detected"]
 
 
 class EvidenceRef(BaseModel):
@@ -49,3 +49,19 @@ class IngestResult(BaseModel):
     incident_id: str
     outcome: Literal["created", "merged", "duplicate"]
     received_at: datetime
+
+
+class WeaponEventV2(BaseModel):
+    """Weapon detection event v2 — mirrors vision-event.v2.schema.json."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["2.0"]
+    event_id: UUID
+    idempotency_key: IdempotencyKey
+    event_type: Literal["weapon_detected"]
+    camera_id: IdStr
+    weapon_class: Literal["gun", "knife"]
+    occurred_at: AwareDatetime
+    detection_score: Annotated[float, Field(ge=0, le=1)]
+    evidence: EvidenceRef | None = None
