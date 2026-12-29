@@ -62,6 +62,7 @@ On the sample video this sends 2 events, one per person, at about 53 s into the 
 | `--webcam-index 0` | Use a local webcam |
 | `--source rtsp` | Use the RTSP URL in `NIGAHSENSE_RTSP_URL` |
 | `--max-frames N` | Stop after N frames |
+| `--no-preview` | Don't send the camera preview, even if `[preview] enabled = true` |
 
 **What you can see:** the console logs each entry and each API reply. `runtime/events.jsonl` records every event and API result. `runtime/outbox.jsonl` holds events that could not be delivered yet.
 
@@ -76,6 +77,74 @@ On the sample video this sends 2 events, one per person, at about 53 s into the 
 | Webcam/RTSP drops | Reconnects with exponential backoff (1 s doubling to 30 s), forever unless `max_reconnect_attempts` is set |
 | Ctrl+C | Finishes the frame, gives queued events up to 15 s to send, and saves the rest to the outbox. A second Ctrl+C exits immediately |
 | Annotated video (`--annotated x.mp4`) | Written as `x.partial.mp4` and renamed to `x.mp4` only when the worker stops normally (end of video, `q`, Ctrl+C), because an MP4 becomes playable only once it is finalized. If the worker is killed or its window closed, only the unplayable `x.partial.mp4` remains: rerun to get the video. Codec is H.264 on Windows (Media Foundation) and MPEG-4 Part 2 elsewhere |
+| Camera preview upload fails or is slow | Logged (at most every 30 s) and skipped; detection and alerts carry on. Only the newest frame is ever waiting, so nothing piles up |
+
+## Camera preview on the dashboard
+
+With `[preview] enabled = true`, the worker sends a small JPEG of the frames it analyses to the API about once per second. The JPEG includes the zone outline, person boxes and track IDs. The dashboard's "Camera preview" tile shows it to signed-in operators.
+
+```toml
+[preview]
+enabled = true          # off by default: it sends camera images to the API
+interval_seconds = 1.0  # 0.2 - 60
+max_width = 640         # frames are scaled down to this width
+jpeg_quality = 70       # 30 - 95
+```
+
+- **Never blocks detection.** The pipeline hands over a frame and moves on. A separate thread encodes and uploads it (`PUT /v1/worker/cameras/{camera_id}/preview`, worker key). If an upload is still running, the waiting frame is replaced, not queued.
+- **Same camera ID as the incidents.** The preview is keyed by `[camera] id`, the same value as `camera_id` in every event. Set the dashboard's `NEXT_PUBLIC_PREVIEW_CAMERA_ID` to the same value.
+- **What reaches the API:** only the finished JPEG. The camera URL and any password stay in the worker's environment.
+- The API keeps only the latest frame per camera, in memory. It is not stored in Firestore and is gone when the API restarts.
+- `--dry-run` or `--no-preview` turns it off for that run. The run ends with `Camera preview: N sent, N failed, N skipped while busy`.
+
+## Using a laptop webcam or a phone as the camera
+
+### Laptop webcam
+
+1. Create `runtime/webcam.toml` (the `runtime/` folder is Git-ignored), starting from `config/worker.example.toml`, with:
+   ```toml
+   [camera]
+   id = "cam-laptop"
+
+   [source]
+   type = "webcam"
+   device_index = 0
+
+   [[zones]]
+   id = "zone-desk-right"
+   name = "Restricted: right half of the view"
+   points = [[0.50, 0.00], [1.00, 0.00], [1.00, 1.00], [0.50, 1.00]]
+
+   [rule]
+   anchor = "center"   # a webcam rarely sees feet; use the middle of the person's box
+
+   [preview]
+   enabled = true
+   ```
+2. Check the camera opens without the API: `.venv\Scripts\python -m nigah_worker --config runtime\webcam.toml --show --dry-run --max-frames 300`. You should see `Opened webcam 0`.
+3. Run it for real (API running, key in `worker/.env`): `.venv\Scripts\python -m nigah_worker --config runtime\webcam.toml`.
+
+If the webcam doesn't open, close other apps using it (Teams, Zoom, Camera), or try `device_index = 1`. On a laptop CPU, expect about 1-2 processed frames per second with `yolo26s`. That is enough for entries, which need 3 frames inside the zone.
+
+### Phone as a second webcam (simplest; Android or iPhone)
+
+1. Install **DroidCam** or **Iriun Webcam** on the phone and its Windows client on the laptop. Both must be on the same Wi-Fi.
+2. Start the phone app, then the Windows client. The phone now appears to Windows as another webcam.
+3. In the worker config, use `type = "webcam"` and `device_index = 1` (try `2` if 1 is not the phone), with a different camera ID, for example `id = "cam-phone"`.
+4. Set `NEXT_PUBLIC_PREVIEW_CAMERA_ID=cam-phone` in `frontend/.env.local` and restart the dashboard.
+
+### Phone as a network camera (Android, no Windows client)
+
+1. Install **IP Webcam** on the phone and tap **Start server**. The app shows the phone's address, for example `http://192.168.1.23:8080`.
+2. Find the stream URL the app lists. For RTSP it is usually `rtsp://192.168.1.23:8080/h264_ulaw.sdp`; check the app's help screen for the exact path.
+3. Use `type = "rtsp"` in the config and put the URL in the **PowerShell session**, not in a file:
+   ```powershell
+   $env:NIGAHSENSE_RTSP_URL = "rtsp://192.168.1.23:8080/h264_ulaw.sdp"
+   .venv\Scripts\python -m nigah_worker --config runtime\phone.toml --show --dry-run --max-frames 300
+   ```
+   A URL set only in `worker/.env` is currently **not** read for RTSP (known issue). The log shows the address with any password removed.
+
+The stream address never goes to the API or the dashboard; only the JPEG preview does.
 
 ## Zones
 
@@ -91,6 +160,31 @@ points = [[0.00, 0.50], [0.42, 0.63], [0.56, 1.00], [0.00, 1.00]]
 - A person is inside when the **bottom centre of their box** (their feet) is inside the polygon. Use `anchor = "center"` for top-down cameras.
 - To find coordinates: take a pixel position from a frame and divide by the frame width and height. For example, (336, 363) on a 768×576 frame → [0.44, 0.63].
 
+### Zones from the API
+
+Set `zones_source = "api"` under `[camera]` and the worker takes its zones from the zone API instead of `[[zones]]` (which it then ignores):
+
+```toml
+[camera]
+id = "cam-demo-plaza"
+zones_source = "api"
+zone_poll_seconds = 10
+```
+
+- **At start**, the worker fetches `GET /v1/worker/cameras/{camera_id}/zones` using `NIGAHSENSE_WORKER_KEY`, and uses the **enabled** zones.
+- **While running**, it checks every `zone_poll_seconds`. When a zone's version or enabled flag changes, it switches between two frames, with no restart:
+  - a zone whose shape is unchanged keeps its state, so nobody is alerted twice;
+  - in a changed zone, people already inside count as new entries and alert after `confirm_frames`.
+- **If the API is down at start**, it uses the last zones it received (`[output] zones_cache`, default `runtime/zones-cache.json`). With no API and no saved copy it **stops with a clear error**; it never runs silently without zones. If a later check fails, it keeps its current zones.
+- **No enabled zones** is allowed (for example, every zone disabled), but logged as a warning: nothing will alert.
+- **Frame-size check:** a warning appears if the analysed frame size differs from the frame a zone was drawn on (`reference_frame`). A different shape usually means the zone is misaligned.
+
+Save zones with `PUT /v1/cameras/{camera_id}/zones/{zone_id}` (supervisor or admin; see [contracts/README.md](../contracts/README.md#zone-endpoints)). The event payload is unchanged; recording the zone version on incidents is a planned contract change.
+
+### Shared staging
+
+To run a worker against the team's shared staging API instead of your own, copy `config/staging.example.toml` to `runtime/staging.toml` and set `NIGAHSENSE_API_URL`, your own `NIGAHSENSE_WORKER_KEY` and `NIGAHSENSE_REQUEST_TIMEOUT_SECONDS=70` in `worker/.env`. It uses camera `cam-staging` and `zones_source = "api"`. **Save the starter zone first** (`backend/scripts/put_staging_zone.py`): a worker that starts with no zones saved never alerts, and with the default 10 s timeout it can fail to load zones while the free API host is waking up. The full steps are in [docs/staging.md](../docs/staging.md).
+
 ## Alert rule (`[rule]`)
 
 | Setting | Default | Meaning |
@@ -99,11 +193,15 @@ points = [[0.00, 0.50], [0.42, 0.63], [0.56, 1.00], [0.00, 1.00]]
 | `min_score` | 0.40 | Frames with lower detector confidence do not count |
 | `exit_frames` | 5 | Frames outside before the person counts as having left |
 | `track_gap_seconds` | 5 | Track forgotten after being unseen this long. Shorter gaps do not re-alert |
-| `reentry_cooldown_seconds` | 30 | The same track re-entering sooner than this does not alert again |
+| `reentry_cooldown_seconds` | 30 | The same tracked person re-entering the zone sooner than this after their alert joins their incident and does not alert again |
 
 A person standing in the zone produces **one** event, not one per frame.
 
-**Known limit:** the rule cannot tell that a *new* track ID is the same person. If the tracker loses someone and gives them a new ID, a second event follows. That is what caused a duplicate alert on the sample video before the detector/tracker change below. Tracking quality, not the rule, is where this is fixed.
+**Different people:** every person opens an incident of their own, also when two enter together or seconds apart.
+
+**Repeated entries:** the same track coming back within `reentry_cooldown_seconds` of the entry that opened its incident joins it. The API counts it (`event_count`) and sends no second notification. The window is never extended, so somebody who keeps going in and out alerts once per window. A new track number that appears inside the zone where one track vanished less than a second before also joins that incident, unless both are then seen together.
+
+**Known limit:** the rule cannot tell that any other *new* track ID is the same person, so somebody who is lost for longer raises a second alert. That is the safe mistake in a restricted area. Tracking quality, not the rule, is where this is improved.
 
 ## Evaluate accuracy (no API or Firestore needed)
 
@@ -150,6 +248,43 @@ What was tried and did **not** remove the duplicate:
 
 **Limits of this evidence.** It rests on 2 short clips from one camera and one occlusion that caused the failure, with 6 people scored in total. It shows that this failure is fixed and nothing broke on the second clip. It does **not** prove general accuracy.
 
+### Hand close to the lens (2026-12-27, YOLO26s at 640 px, CPU)
+
+On the real-phone test, both Camera 2 incidents were a hand held close to the lens, detected as a person at 0.85 and 0.92. The boxes covered 70% and 45% of the frame. The live worker's anchor is the box centre, which landed just inside the zone. Re-running YOLO26s on the two snapshots gave 0.79 and 0.88. Confidence cannot separate these hands from real close-up people (`zidane.jpg` scores 0.90–0.93), so a higher threshold does not fix it.
+
+How it was measured:
+- **Negatives:** each hand snapshot moved slightly for 3 s, which is **simulated motion, not a real hand video**.
+- **Positives:**
+  - 3 real warehouse clips from above;
+  - one corridor crossing;
+  - `zidane.jpg` (two people, cut off by the bottom edge, like at a webcam);
+  - the same image shifted so one person is cut off by the right edge.
+- Every clip ran through the real tracker and rule at live settings.
+- Each clip used a drawn zone, and again a zone covering the whole frame. A rule that only moves the anchor point can hide the problem in one zone and not another.
+- Every warehouse alert was checked by eye: all were real people.
+
+Alerts that opened an incident (drawn zone / whole-frame zone):
+
+| Rule | Hand 1 | Hand 2 | Close people (2) | Close, side-cut (2) | Corridor (1) | Warehouse clips |
+|---|---|---|---|---|---|---|
+| Before: centre, 3 frames | 1 / 1 | 1 / 1 | 2 / 2 | 1 / 2 | 1 / 1 | 3, 3, 3 / 3, 3, 4 |
+| Feet anchor | 0 / **1** | 0 / **1** | **0** / 2 | **0** / 2 | 1 / 1 | same |
+| Centre + 0.5 s inside | 0 / **1** | 0 / **1** | 2 / 2 | 1 / 2 | 1 / 1 | 3, 3, **2** / 3, 3, **3** |
+| Box ≤ 40% of the frame | 0 / 0 | 0 / 0 | **1** / **1** | 1 / 2 | 1 / 1 | same |
+| **Now: box ≤ 60%, and ≤ 30% when cut by the left or right edge** | **0 / 0** | **0 / 0** | 2 / 2 | 1 / 2 | 1 / 1 | same |
+
+Two results in the table need explaining:
+- The feet anchor and the 0.5 s wait only looked like fixes: both hand centres sat on the zone's top edge. With a whole-frame zone, both hands alert again.
+- With the chosen rule, the side-cut close person alerted after 2.5 s, once the box came off the edge, instead of at once.
+
+**Limits:**
+- Two real negative frames, so other hand or object poses can still alert. In particular, a box of 30–60% that touches no side edge is not caught.
+- A person very close to the camera and cut off by a side edge alerts late or not at all.
+- The vtest and PETS clips were not on this machine, so the regression fixture stands in for them.
+- **No real-phone test with a whole person has been done.**
+
+A person-pose check (shoulders and head visible) would be stronger. It needs a pose model download and has not been tested.
+
 **Speed.** On this laptop's CPU, `yolo26s` runs at about 3 fps, slower than a 7–10 fps camera. With a live camera the worker would fall behind and effectively skip frames, which the evaluation shows causes ID switches. For live use, run on a GPU or a faster CPU, or test `--imgsz 480` (about 5.5 fps, still correct on both clips) before relying on it.
 
 ## Event fields
@@ -157,7 +292,7 @@ What was tried and did **not** remove the duplicate:
 | Field | Source |
 |---|---|
 | `event_id` | New UUID per event; reused on every retry |
-| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` … |
+| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` …. The same person entering again within the cooldown reuses their own incident's key; another person never does |
 | `session_id` (inside the key) | Set per worker run, because track IDs restart at every run |
 | `occurred_at` | UTC time of the confirming frame. For files, the run start time plus the position in the video, never in the future. For live sources, the wall clock |
 | `detection_score` | Highest detector confidence during the confirmation frames |
@@ -176,7 +311,12 @@ The tests cover:
 - publisher retries and the outbox;
 - video file errors;
 - a full pipeline run with a scripted tracker;
-- the evaluation scoring.
+- the evaluation scoring;
+- face evidence for Registered People (`nigah_worker/faces.py`, fake face models): only the entering person's own face, best samples first, "people too close" and "no face" outcomes, and no face work unless the API says someone is enrolled.
+
+## Registered People: face evidence (`nigah_worker/faces.py`)
+
+Used by the GPU worker (`live/cloud_worker.py`) when the YuNet and SFace ONNX files are shipped. After an entry alert is published, a separate thread looks for up to 4 s at the top of that person's box, every 0.2 s, and sends up to 3 face templates and one face crop to the API, which decides who it was. Faces that could belong to someone next to them are not used. Nothing here can delay an alert: the pipeline only hands over a frame copy every 0.2 s while an entry is pending (measured 2026-12-27: p50 0.03 ms, max 1.6 ms per frame on the pipeline thread). Results on stock clips are in [requirements §9](../docs/requirements.md#9-registered-person-recognition).
 
 `tests/test_tracking_regression.py` replays the **real detector output** around the sample-video occlusion (`tests/fixtures/vtest_occlusion_detections.json`, numbers only, no video) through the real tracker and zone rule. It checks three things: the fixed setup sends one alert per person, the old setup still reproduces the duplicate (so the fixture keeps proving something), and neither change works alone. These tests need Ultralytics and PyTorch; they are skipped with the light `requirements-test.txt` install. CI runs both installs.
 

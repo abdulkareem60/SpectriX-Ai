@@ -141,7 +141,8 @@ def live(video: str, model: str, imgsz: int, tracker_yaml: str, det_conf: float,
 def apply_rule(tracks: list[list[TrackedPerson]], cfg: WorkerConfig, fps: float, width: int, height: int):
     zones = [Zone(z.id, z.name, tuple(z.points)) for z in cfg.zones]
     r = cfg.rule
-    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor)
+    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor,
+                              r.max_box_area, r.side_cut_area)
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     entries, inside = [], []
     for i, people in enumerate(tracks):
@@ -149,6 +150,8 @@ def apply_rule(tracks: list[list[TrackedPerson]], cfg: WorkerConfig, fps: float,
             inside.append(set())
             continue
         for e in rule.update(people, t0 + timedelta(seconds=i / fps), width, height):
+            if e.joined:  # the same person again (or their new track number): counted in their incident, not a second alert
+                continue
             box = next(p.box for p in people if p.track_id == e.track_id)
             ax, ay = anchor_point(box, width, height, r.anchor)
             entries.append({"frame": i, "zone_id": e.zone_id, "track_id": e.track_id, "score": e.score, "visit": e.visit,

@@ -62,3 +62,12 @@ def test_naive_timestamps_are_refused() -> None:
 @pytest.mark.parametrize("score", [-0.1, 1.7])
 def test_score_is_clamped_to_contract_range(score, api_event_model) -> None:
     api_event_model.model_validate(build_event(entry(score=score), "cam-demo-plaza", "s1aaaaaaaa"))
+
+
+def test_joining_entry_reuses_the_open_incident_key_and_track() -> None:
+    """The API merges on the key and refuses (409) a key whose track ID changed, so both must come from the opener."""
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    opened = build_event(ZoneEntry("zone-a", 1, now, 0.9, 1, False, 1, 1), "cam-1", "s1")
+    joined = build_event(ZoneEntry("zone-a", 7, now, 0.8, 1, True, 1, 1), "cam-1", "s1")
+    assert joined["idempotency_key"] == opened["idempotency_key"] and joined["track_id"] == 1
+    assert joined["event_id"] != opened["event_id"]

@@ -24,7 +24,12 @@ How the parts fit together **as built today**, and where planned parts will conn
               Media storage: snapshots/clips (Proposed, provider to confirm)
 ```
 
-Video never passes through the API or Firestore. Only small JSON events and incident records do.
+Video never passes through the API or Firestore. Only small JSON events and incident records do. The one exception is the optional **camera preview**:
+- the worker sends one small JPEG about every second (`[preview] enabled = true`);
+- the API keeps only the latest frame per camera, **in memory** (never Firestore or disk), and serves it to signed-in operators;
+- it is a periodically refreshed picture for the dashboard, not a video stream or a recording.
+
+With several API instances, it would need a shared store (for example Redis). Smooth live video would need a media server and is not planned for this milestone.
 
 ## Components
 
@@ -47,7 +52,7 @@ The worker's parts talk only through small data types (`Frame`, `TrackedPerson`,
 
 The worker and the API share **vision event v1**: [`contracts/vision-event.v1.schema.json`](../contracts/vision-event.v1.schema.json). The fields, rules and examples are explained in [`contracts/README.md`](../contracts/README.md). Key points:
 - The only event type is `restricted_zone_entry`. New features need a new type in a reviewed contract PR.
-- `event_id` is unique per message and **reused on every retry**. `idempotency_key` is stable for one real-world occurrence: `<camera>:<zone>:<session>:<track>:restricted_zone_entry`, with `.v2`, `.v3` … for re-entries after the cooldown.
+- `event_id` is unique per message and **reused on every retry**. `idempotency_key` is stable for one real-world occurrence: `<camera>:<zone>:<session>:<track>:restricted_zone_entry`, with `.v2`, `.v3` … for re-entries after the cooldown. The same track entering again within the cooldown reuses its own incident's key, so the API counts it in that incident. Another person always gets a key, an incident and a notification of their own.
 - The API's request model and both the backend and worker tests check payloads against this schema, so code and contract cannot drift silently.
 
 The API's incident response shape is shown in [`contracts/examples/incident.v1.json`](../contracts/examples/incident.v1.json).
@@ -60,6 +65,7 @@ The API's incident response shape is shown in [`contracts/examples/incident.v1.j
 |---|---|
 | `incidents/{incident_id}` | One document per occurrence: type, camera, zone, track, status, review outcome, highest score, first and last time, event count, evidence references, acknowledgement |
 | `incidents/{incident_id}/events/{event_id}` | One small record per accepted worker event, used to detect duplicates |
+| `push_subscriptions/{hash}` | One browser that asked for notifications: its push address and keys, the user ID and when it was last renewed |
 
 - `incident_id` is `inc_` plus a hash of the `idempotency_key`, so repeated events land on the same document.
 - Writes run in a Firestore transaction.
@@ -118,7 +124,7 @@ Frontend mock data must match the contract examples exactly, so switching to the
 
 - **Next.js frontend:** sign-in, plus calling the API with the user's ID token.
 - **Media upload and evidence links**, with a storage provider to confirm.
-- **Configuration through the API instead of TOML:** cameras, zones and schedules, stored in Firestore, read by the worker. The zone payload is already defined: [zone contract v1](../contracts/README.md#zone-v1), with validation in `backend/app/schemas/zones.py`. Endpoints, storage and the worker side are not built yet.
+- **Configuration through the API instead of TOML:** cameras, zones and schedules, stored in Firestore, read by the worker. The zone payload is already defined: [zone contract v1](../contracts/README.md#zone-v1), with validation in `backend/app/schemas/zones.py`. Built so far: zone save/load with version history (`PUT`/`GET /v1/cameras/{camera_id}/zones/{zone_id}`), and the worker reading zones from the API with live updates (`zones_source = "api"`). Not built: zone listing for the editor, cameras, schedules, and snapshots.
 - **Camera health:** a worker heartbeat to the API, and an offline incident.
 - **More event types and their services:** loitering, line crossing, occupancy, unattended objects, possible fall; plus recognition and reports.
 - **Deployment and hosting:** to confirm ([project brief §9](project-brief.md#9-open-decisions)).

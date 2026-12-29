@@ -30,6 +30,10 @@ class Incident(BaseModel):
     acknowledged_at: datetime | None = None
     acknowledged_by: str | None = None
     acknowledgement_note: str | None = None
+    # The browser owner whose monitoring session raised it (see app/browsers.py). None: the laptop worker or an
+    # older incident, which no browser can see in the app.
+    owner_id: str | None = None
+    session_id: str | None = None
 
 
 class IncidentList(BaseModel):

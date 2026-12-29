@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import SecretStr
 
-from .conftest import OPERATOR, WORKER, make_event
+from .conftest import LEGACY_WORKER, OPERATOR, WORKER, make_event
 
 
 def _incident(client, incident_id):
@@ -24,7 +24,7 @@ def test_ingest_rejects_requests_without_valid_worker_key(client, repo, headers)
 
 def test_ingest_disabled_when_no_worker_key_configured(client, settings) -> None:
     settings.worker_api_keys = SecretStr("")
-    r = client.post("/v1/events", json=make_event(), headers=WORKER)
+    r = client.post("/v1/events", json=make_event(), headers=LEGACY_WORKER)
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "ingestion_disabled"
 

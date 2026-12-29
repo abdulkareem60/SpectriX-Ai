@@ -132,3 +132,23 @@ def test_health_and_unknown_routes(client) -> None:
     assert client.get("/health").json() == {"status": "ok", "storage": "ok"}
     r = client.get("/v1/nope")
     assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+
+
+def test_storage_failures_are_readable_503s_with_cors(client, repo, monkeypatch) -> None:
+    """A used-up Firestore quota must reach the browser as a 503 it can read, not as a CORS-less 500."""
+    from google.api_core import exceptions as google_errors
+
+    def boom(*_a, **_k):
+        raise google_errors.ResourceExhausted("Quota exceeded.")
+    monkeypatch.setattr(repo, "list", boom)
+    monkeypatch.setattr(repo, "ping", boom)
+    r = client.get("/v1/incidents", headers={**OPERATOR, "Origin": "http://localhost:3000"})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "storage_limit_reached"
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+    h = client.get("/health")
+    assert h.status_code == 503 and h.json()["error"]["code"] == "storage_limit_reached"
+
+    def down(*_a, **_k):
+        raise google_errors.ServiceUnavailable("down")
+    monkeypatch.setattr(repo, "ping", down)
+    assert client.get("/health").json()["error"]["code"] == "storage_unavailable"

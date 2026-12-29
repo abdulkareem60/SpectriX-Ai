@@ -1,0 +1,14 @@
+# Keep secrets, local environments and tests out of the image.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+tests/
+scripts/
+# A service-account key must never be baked into the image, even by accident.
+*.json

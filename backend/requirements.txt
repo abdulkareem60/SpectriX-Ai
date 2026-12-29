@@ -5,3 +5,8 @@ pydantic==2.14.3
 pydantic-settings==2.16.2
 firebase-admin==7.7.0
 google-cloud-firestore==2.34.1
+pywebpush==2.5.0
+py-vapid==1.9.6
+opencv-python-headless==5.0.0.93  # Registered People: face templates at enrolment (same version as the worker)
+numpy==2.5.4
+tzdata==2026.6  # IANA time zones where the OS has none (Windows); permission hours use the site's zone

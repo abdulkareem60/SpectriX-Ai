@@ -5,6 +5,8 @@
 [camera]
 id = "cam-demo-plaza"            # lowercase letters, digits, - or _ (max 64). Must match the camera ID agreed with the API/frontend.
 name = "Demo plaza (OpenCV sample video)"
+# zones_source = "api"         # take zones from the API instead of [[zones]] below; saved changes apply without a restart
+# zone_poll_seconds = 10       # how often the worker checks the API for changed zones (api mode)
 
 [source]
 type = "file"                    # "file" (recorded video), "webcam" (local camera) or "rtsp" (network camera)
@@ -17,6 +19,8 @@ reconnect_initial_seconds = 1.0  # webcam/rtsp: first wait before reconnecting; 
 reconnect_max_seconds = 30.0     # ... up to this
 max_reconnect_attempts = 0       # 0 = keep trying until stopped
 max_consecutive_read_failures = 25
+latest_frame_only = true         # webcam/rtsp: always analyse the newest frame and skip the rest, so a slow detector
+                                 # never builds a backlog (delay stays flat). Recorded files are always read in order.
 
 [detector]
 model = "models/yolo26s.pt"      # downloaded automatically on first run; never committed. yolo26n.pt is ~2.4x faster but missed half-hidden people (see README)
@@ -44,9 +48,26 @@ exit_frames = 5                  # frames outside before the person counts as ha
 track_gap_seconds = 5.0          # forget a track not seen for this long
 reentry_cooldown_seconds = 30.0  # same person re-entering sooner than this does not alert again
 anchor = "bottom_center"         # "bottom_center" (feet) or "center"
+max_box_area = 0.60             # ignore a box bigger than this share of the frame (a hand on the lens)
+side_cut_area = 0.30            # ... or bigger than this and cut off by the left or right edge
 
 [output]
 event_log = "runtime/events.jsonl"   # local log of emitted events and API replies
 outbox = "runtime/outbox.jsonl"      # events not yet delivered (re-sent on next start)
 # annotated_video = "runtime/annotated.mp4"
 show_window = false
+
+[preview]
+enabled = false          # true: send a small JPEG of the analysed frames for the dashboard's "Camera preview"
+interval_seconds = 1.0   # about one frame per second; never slows detection
+max_width = 640
+jpeg_quality = 70
+
+[live]
+send_detections = false  # true: send each analysed frame's person boxes to the API, for the dashboard's live video overlay
+
+[evidence]
+enabled = false          # true: attach a snapshot of the analysed frame (zone and boxes drawn in) to every alert
+max_width = 640
+jpeg_quality = 80
+save_dir = "runtime/evidence"   # local copy of every snapshot; empty to keep none

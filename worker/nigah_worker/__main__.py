@@ -8,6 +8,7 @@ unsent is saved to the outbox and re-sent on the next start.
 """
 
 import argparse
+import contextlib
 import json
 import logging
 import signal
@@ -18,10 +19,13 @@ from pydantic import ValidationError
 
 from .config import WorkerEnv, load_config
 from .events import new_session_id
+from .live import DetectionPublisher, EvidenceUploader
 from .pipeline import EventLog, run_pipeline
+from .preview import PreviewUploader
 from .publisher import EventApiClient, EventPublisher, SendResult
 from .rules import RestrictedZoneRule
 from .sources import SourceError, open_source
+from .zone_sync import ZoneApiClient, ZoneSync, ZoneSyncError
 from .zones import Zone
 
 log = logging.getLogger("nigah_worker")
@@ -38,6 +42,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--annotated", help="save an annotated review video to this .mp4 path")
     p.add_argument("--max-frames", type=int, help="stop after N frames (quick checks)")
     p.add_argument("--dry-run", action="store_true", help="detect and log events but do not send them to the API")
+    p.add_argument("--no-preview", action="store_true", help="do not send the camera preview even if [preview] enabled = true")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -93,18 +98,48 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", e)
         return 2
 
+    with contextlib.ExitStack() as resources:  # a remote GPU is released on every way out
+        return _run(args, cfg, env, source, stop, resources)
+
+
+def _run(args, cfg, env, source, stop: threading.Event, resources: contextlib.ExitStack) -> int:
     from .detection import YoloPersonTracker
 
+    remote = None
     try:
         d = cfg.detector
-        tracker = YoloPersonTracker(d.model, d.device, d.confidence, d.iou, d.image_size, d.tracker)
-    except Exception as e:  # missing/corrupt weights, bad device string, no network for first download
+        if d.backend == "modal":
+            from .modal_gpu import gpu_detector
+            from .remote_detection import RemoteDetectionTracker
+
+            log.info("Starting the Modal GPU (camera frames are sent to Modal for detection; limit %g minutes)", d.remote_max_minutes)
+            detect, info = resources.enter_context(gpu_detector(d.model, d.remote_regions))
+            remote = tracker = RemoteDetectionTracker(
+                detect, d.tracker, d.confidence, d.iou, d.image_size, d.remote_in_flight, d.remote_max_fps,
+                d.remote_jpeg_quality, max_minutes=d.remote_max_minutes, name=f"{d.model} on Modal {info['gpu']} in {info['region']}")
+            resources.callback(remote.close)
+        else:
+            tracker = YoloPersonTracker(d.model, d.device, d.confidence, d.iou, d.image_size, d.tracker)
+    except Exception as e:  # missing/corrupt weights, bad device string, no network, not signed in to Modal
         log.error("Could not load detector %s: %s", cfg.detector.model, e)
         return 2
 
-    zones = [Zone(z.id, z.name, tuple(z.points)) for z in cfg.zones]
+    sync: ZoneSync | None = None
+    if cfg.camera.zones_source == "api":
+        if cfg.zones:
+            log.warning("[camera] zones_source = \"api\": the %d [[zones]] block(s) in %s are ignored", len(cfg.zones), args.config)
+        try:
+            zone_client = ZoneApiClient(env.nigahsense_api_url, env.nigahsense_worker_key.get_secret_value(), env.nigahsense_request_timeout_seconds)
+            sync = ZoneSync(zone_client, cfg.camera.id, cfg.output.zones_cache, cfg.camera.zone_poll_seconds, stop)
+            zones = sync.initial()
+        except (ValueError, ZoneSyncError) as e:
+            log.error("%s", e)
+            return 2
+    else:
+        zones = [Zone(z.id, z.name, tuple(z.points)) for z in cfg.zones]
     r = cfg.rule
-    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor)
+    rule = RestrictedZoneRule(zones, r.min_score, r.confirm_frames, r.exit_frames, r.track_gap_seconds, r.reentry_cooldown_seconds, r.anchor,
+                              r.max_box_area, r.side_cut_area)
     session_id = new_session_id()
     event_log = EventLog(cfg.output.event_log)
 
@@ -131,23 +166,85 @@ def main(argv: list[str] | None = None) -> int:
             log.info("Re-sending %d event(s) saved by a previous run", replayed)
         publish = publisher.publish
 
-    log.info("Camera %s | source %s | detector %s | zones %s | session %s%s",
-             cfg.camera.id, source.describe, tracker.describe(), [z.id for z in zones], session_id, " | DRY RUN" if args.dry_run else "")
+    preview: PreviewUploader | None = None
+    pv = cfg.preview
+    if pv.enabled and (args.dry_run or args.no_preview):
+        log.info("Camera preview off (%s)", "--dry-run" if args.dry_run else "--no-preview")
+    elif pv.enabled:
+        try:
+            preview = PreviewUploader(env.nigahsense_api_url, env.nigahsense_worker_key.get_secret_value(), cfg.camera.id,
+                                      pv.interval_seconds, pv.max_width, pv.jpeg_quality,
+                                      timeout=min(5.0, env.nigahsense_request_timeout_seconds))
+        except ValueError as e:
+            log.error("%s Set it in worker/.env, or set [preview] enabled = false.", e)
+            return 2
+        preview.start()
+        log.info("Camera preview on: a %d-px JPEG about every %gs to the API for camera %s",
+                 pv.max_width, pv.interval_seconds, cfg.camera.id)
+
+    detections: DetectionPublisher | None = None
+    evidence: EvidenceUploader | None = None
+    if not args.dry_run:
+        key = env.nigahsense_worker_key.get_secret_value()
+        try:
+            if cfg.live.send_detections:
+                detections = DetectionPublisher(env.nigahsense_api_url, key, cfg.camera.id,
+                                                timeout=min(2.0, env.nigahsense_request_timeout_seconds))
+                detections.start()
+                log.info("Sending every analysed frame's boxes to the API for the live view (camera %s)", cfg.camera.id)
+            if cfg.evidence.enabled:
+                ev = cfg.evidence
+                evidence = EvidenceUploader(env.nigahsense_api_url, key, ev.max_width, ev.jpeg_quality, ev.save_dir,
+                                            timeout=env.nigahsense_request_timeout_seconds)
+                evidence.start()
+                log.info("Alert snapshots on: the analysed frame behind each alert is uploaded as evidence")
+        except ValueError as e:
+            log.error("%s Set it in worker/.env, or turn [live]/[evidence] off.", e)
+            return 2
+
+    log.info("Camera %s | source %s | detector %s | zones %s (%s) | session %s%s",
+             cfg.camera.id, source.describe, tracker.describe(), [z.id for z in zones],
+             f"from API, checked every {cfg.camera.zone_poll_seconds:g}s" if sync else "from config file", session_id, " | DRY RUN" if args.dry_run else "")
+    if sync:
+        sync.start()
 
     code = 0
     try:
         stats = run_pipeline(
-            source.frames(), tracker, rule, publish, cfg.camera.id, session_id, stop,
+            remote.stream(source.frames()) if remote else source.frames(), tracker, rule, publish, cfg.camera.id, session_id, stop,
             frame_stride=cfg.detector.frame_stride, event_log=event_log,
             annotated_path=args.annotated or cfg.output.annotated_video, show_window=args.show or cfg.output.show_window,
             fps_hint=lambda: source.fps, max_frames=args.max_frames,
+            zone_update=sync.take_update if sync else None, frame_check=sync.check_frame if sync else None,
+            preview=preview, detections=detections, evidence=evidence,
         )
         log.info("Done: %d frames read, %d processed in %.1fs, up to %d people at once, %d event(s) emitted",
                  stats.frames_read, stats.frames_processed, stats.seconds, stats.max_people, len(stats.events))
     except SourceError as e:
         log.error("%s", e)
         code = 2
+    except RuntimeError as e:  # e.g. the remote GPU session limit: stop and release everything below
+        log.error("Stopped: %s", e)
+        code = 2
     finally:
+        if remote and remote.round_trip_ms:
+            rt = sorted(remote.round_trip_ms)
+            log.info("Remote detection: %d frames, %d left out, round trip p50 %.0f ms p95 %.0f ms, %.1f MB sent",
+                     len(rt), remote.failed, rt[len(rt) // 2], rt[int(len(rt) * 0.95)], remote.sent_bytes / 1e6)
+        if hasattr(source, "skipped"):
+            log.info("Camera frames received %d, skipped while busy %d (newest frame analysed each time)",
+                     source.received, source.skipped)
+        if detections:
+            detections.close()
+            log.info("Live boxes: %d frames sent, %d replaced by a newer one, %d failed", detections.sent, detections.dropped, detections.failed)
+        if evidence:
+            evidence.close()
+            log.info("Alert snapshots: %d uploaded, %d failed", evidence.sent, evidence.failed)
+        if preview:
+            preview.close()
+            log.info("Camera preview: %d sent, %d failed, %d skipped while busy", preview.sent, preview.failed, preview.dropped)
+        if sync:
+            sync.close()
         if publisher:
             publisher.close()
             log.info("Publisher: %d sent, %d failed or saved to %s", publisher.sent, publisher.failed, cfg.output.outbox)

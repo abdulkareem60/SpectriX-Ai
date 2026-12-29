@@ -29,7 +29,7 @@ Only `restricted_zone_entry` exists in v1. All fields except `evidence` are requ
 | `detection_score` | number 0–1 | Detector confidence, not system accuracy |
 | `evidence` | object or null, optional | `{ "kind": "snapshot" \| "clip", "uri": "...", "captured_at"?: "..." }` |
 
-**Evidence is a reference, never bytes.** Upload the snapshot or clip to media storage first, then send its location (`gs://`, `s3://`, `https://` or a relative `evidence/...` path). `data:` URIs are rejected.
+**Evidence is a reference, never bytes.** Send its location (`gs://`, `s3://`, `https://` or a relative `evidence/...` path). `data:` URIs are rejected. The worker sends the event first, so the alert is not held up, and uploads the snapshot right after with `PUT /v1/worker/evidence/{camera_id}/{event_id}.jpg` (JPEG, at most 512 KB, write-once). Until that upload lands, `GET /v1/evidence/...` answers `404`; the dashboard retries for a few seconds.
 
 ### How duplicates are handled
 
@@ -84,6 +84,28 @@ The limits are also listed in the schema under `x-nigahsense-polygon-rules`, and
 
 **From TOML.** A TOML zone `points = [[0.00, 0.50], [0.42, 0.63], …]` becomes `[{"x": 0.0, "y": 0.5}, {"x": 0.42, "y": 0.63}, …]` (`points_from_pairs` in the API model). The worker tests confirm the converted sample zone gives identical inside/outside decisions. The TOML loader and detection are unchanged.
 
+### Zone endpoints
+
+| Request | Who | Result |
+|---|---|---|
+| `PUT /v1/cameras/{camera_id}/zones/{zone_id}` with a zone v1 body | `supervisor` or `admin` (`ZONE_EDITOR_ROLES`) | `201` on create (`version` 1), `200` on update (`version` = current + 1). Returns the saved zone |
+| `GET /v1/cameras/{camera_id}/zones` | Any operator role | `200` with `{"camera_id", "zones": [zone v1, …]}`: every current zone, enabled or not, sorted by `zone_id`; `[]` if none |
+| `GET /v1/cameras/{camera_id}/zones/{zone_id}` | Any operator role | `200` with the current zone, exactly as saved |
+| `GET /v1/worker/cameras/{camera_id}/zones` | Vision worker (`X-Worker-Key` only; user tokens are refused) | `200` with `{"camera_id", "zones": [zone v1, …]}`: every current zone, enabled or not, sorted by `zone_id`; `[]` if none |
+
+How saving works:
+- **Versions prevent lost edits.** Send `version` 1 to create; to update, send the version you loaded **plus one**. Anything else returns `409 version_conflict` with `details: {"current_version", "expected_version"}`, and nothing is saved. When that happens, the editor should reload the zone and let the operator reapply the change.
+- **Every version is kept.** The current zone is at `cameras/{camera_id}/zones/{zone_id}`, and an immutable copy of each version at `…/versions/{version}`. Both are written in one Firestore transaction, and an existing version is never overwritten. Each document also records who saved it and when (`saved_by`, `saved_at`); these fields are not returned in the zone.
+- **Errors:**
+  - `422 validation_error`: invalid zone, with the same messages as the model;
+  - `422 path_body_mismatch`: `camera_id` or `zone_id` in the body differs from the URL;
+  - `401`: not signed in;
+  - `403`: role not allowed (the worker key cannot change zones);
+  - `404 zone_not_found`: no such zone.
+- **To disable a zone,** save the next version with `"enabled": false`. There is no delete.
+
+The worker reads zones from the API when its config sets `[camera] zones_source = "api"` (see [worker/README.md](../worker/README.md#zones-from-the-api)). The zone editor (`/zones` in the dashboard) draws on the latest camera preview; storing the reference-frame picture with the zone is not built yet.
+
 ### Decision: zone versions in incidents (later step)
 
 When zones come from the API, each event must record **which zone shape triggered it**. The agreed approach:
@@ -99,7 +121,13 @@ See [`examples/incident.v1.json`](examples/incident.v1.json). Key points for the
 - `status` is the lifecycle: `new` → `acknowledged` (resolution comes in a later increment).
 - `review_outcome` is separate from status and is `unreviewed` until review endpoints exist. Show detections as *possible* events until an operator confirms them.
 - All timestamps are UTC (`Z`). Display them in Asia/Karachi (PKT).
-- `evidence[].uri` is a storage reference. The frontend must get a viewable URL from a later evidence endpoint, not read storage directly.
+- `evidence[].uri` is a storage reference. For `evidence/<camera>/<event>.jpg`, fetch `GET /v1/{uri}` with the operator's token; never read storage directly.
+
+## Live updates (dashboard)
+
+- `GET /v1/stream?cameras=a,b` (operator token, Server-Sent Events): `incident` when an event creates or merges an incident (duplicates are not pushed), `detections` for each analysed frame of the listed cameras. Messages sent while disconnected are not replayed: re-read the incident list after reconnecting.
+- `GET /v1/cameras/{id}/live` (operator token): the WebRTC (WHEP) address of the camera's relay, from `CAMERA_LIVE_URLS`; `404 live_not_configured` otherwise. The relay holds the camera address; the browser never sees it.
+- `PUT /v1/worker/cameras/{id}/detections` (worker key): one analysed frame, boxes and the zones in force as fractions of the frame; relayed, not stored. Frames can arrive slightly out of order: sort by `captured_at`.
 
 Errors from every endpoint use one shape:
 

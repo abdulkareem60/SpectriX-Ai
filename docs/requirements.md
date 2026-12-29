@@ -23,13 +23,13 @@ Accuracy targets are **to be agreed after the baseline** measurements in [accura
 | 2 | Restricted areas | Implemented in worker and API; UI planned | Abdul Kareem, Hania |
 | 3 | Loitering | Planned | Hania |
 | 4 | Directional line crossing | Planned | Hania |
-| 5 | Counting and occupancy | Planned | Hania |
+| 5 | Counting and occupancy | Partial: zone counts on the dashboard | Hania |
 | 6 | Alerts with video evidence | Partial | Abdul Kareem, Musaykah |
 | 7 | Incident search | Partial | Abdul Kareem, Musaykah |
 | 8 | Camera health | Planned | Abdul Kareem, Musaykah |
-| 9 | Registered-person recognition | Planned; needs validation | Hania, Abdul Kareem |
+| 9 | Registered people (face matching on the zone camera; replaces the QR pilot) | Built on a local branch; needs a real-camera test | Hania, Abdul Kareem |
 | 10 | Unattended objects | Planned; needs validation | Hania |
-| 11 | PDF and XLSX reports | Planned | Musaykah, Abdul Kareem |
+| 11 | PDF and XLSX reports | Built | Musaykah, Abdul Kareem |
 | 12 | Possible fall detection | Planned; needs validation | Hania |
 
 The Next.js frontend (Minal: monitoring, cameras, zone editing; Musaykah: incidents, evidence, reports) has **no code in the repository yet**. Every user-facing criterion below is therefore planned, even where the backend part exists.
@@ -80,7 +80,8 @@ These apply to every feature.
   - confirms entry over `confirm_frames` frames;
   - ignores brief exits (`exit_frames`);
   - remembers a track through short gaps;
-  - applies a re-entry cooldown.
+  - gives every person their own incident and alert, even when two enter together or seconds apart;
+  - counts the same person coming back within the re-entry cooldown (30 s) in their open incident, with no second alert.
 - Each confirmed entry sends one `restricted_zone_entry` event. The API turns it into one incident, and retries and repeat frames never create a second incident.
 
 **Status: Implemented** in the worker and API (on PR #3; the API is on `main`).
@@ -128,10 +129,14 @@ These apply to every feature.
 
 **Key behaviour.** Counts come from line crossings or zone presence. Occupancy can alert above capacity. Counts must not drift when tracks are lost and found again.
 
-**Status: Planned.** Depends on features 1 and 4.
+**Status: Partial.** The dashboard's "People count" panel shows:
+- **Inside restricted zones now:** worked out in the browser from the boxes the GPU worker sends for every analysed picture (the middle value of the last second, so one missed picture does not change it). It is blank, not 0, when no camera is monitored or the camera has no zone. After monitoring stops it clears within about 6 seconds.
+- **Entries today** (since midnight PKT, in total and per zone): the sum of `event_count` over today's incidents. It counts entries, not different people: someone who enters twice counts twice. At most the newest 1,000 incidents of the day are read; above that the number ends in "+".
+
+Nothing new is stored and there is no API endpoint for counts. Capacity alerts and counting by line crossing are not built, and count error has not been measured against manual counts.
 
 **Acceptance criteria**
-- [ ] Occupancy and counts are available per camera and area, through the API and UI.
+- [ ] Occupancy and counts are available per camera and area, through the API and UI. *(UI only, for restricted zones)*
 - [ ] An alert fires once when occupancy goes above capacity, and again only after it has dropped back below.
 - [ ] Count error against manual counts is measured on labelled clips.
 
@@ -191,19 +196,42 @@ These apply to every feature.
 
 ## 9. Registered-person recognition
 
-**Description.** Recognise enrolled people (for example staff) from a separate face-recognition model.
+**Use case (owner-approved, [decisions P1](decisions.md#approved)):** flag a registered contractor or staff member seen in an area, or at a time, they are not authorised for. The printed-QR check-in pilot is retired.
 
-**Key behaviour.** Enrolment only with recorded consent. Results are shown as a *possible* match with a score, never as certain identity. YOLO person detection does not identify anyone.
+**Method (built on local branch `feature/people-identity`; not owner-approved, O7):** face matching on the zone camera's own frames.
 
-**Status: Planned; needs validation.** Open points:
-- choice of model;
-- consent and retention policy;
-- how well it works at our camera distances and resolution (in the sample footage, people are about 130–160 px tall, so faces are only about 15–20 px).
+Why this method (research, 2026-12-27):
+- **Verified finding:** a badge reader, door event or face terminal records who was at the door, not who is visible in the zone. A nearby badge event is therefore never taken as the identity of the person on camera. Vendors that do tie the two (Genetec Synergis, Milestone XProtect Access, Verkada) show the door camera's picture to an operator, they do not identify the person later in the zone.
+- **Verified finding:** identification from video depends heavily on face size and pose: NIST's Face in Video Evaluation (NISTIR 8173, 2017) found accuracy from about 60% to over 99% depending on camera placement and image quality.
+- **Verified finding:** IEC 62676-4 (via Axis) puts recognition of a known person at about 125 px/m, identification at 250 px/m, i.e. roughly 40 px across a face. OpenCV's reference threshold for SFace (cosine) is 0.363.
+- **Verified finding:** face templates are biometric, special-category data (GDPR Art. 9; ICO guidance on biometrics at work: explicit consent or another Art. 9 condition, a DPIA, and an alternative for people who refuse).
+- **Estimate:** on overhead CCTV most faces will be under 40 px, so "not identified" will be the common outcome until a camera sees faces at head height.
+
+How it works:
+1. A supervisor registers a person (name, staff or contractor, 18+ and consent to the face-matching notice), enrols 1–5 photos (one face, at least 80 px wide, detector score 0.9, not matching another registered person), and gives permissions: camera, zone, days of the week, hours (overnight allowed), start and expiry (at most 366 days). Revoking is immediate. The site time zone (default Asia/Karachi) is used for days and hours.
+2. Zone entry alerts exactly as before. Identity never delays, lowers or removes an alert.
+3. After the alert the worker looks for faces for up to 4 s, only inside the entering person's own box, on its own thread. A face that is also inside another person's box, or two faces in one head area, is not used. It sends up to 3 face templates and one 112×112 face crop. It never receives the enrolled templates or names, and it looks for faces only while the owner has someone enrolled.
+4. The API decides: **identified** (best score ≥ 0.50, a margin of 0.08 over the next person, and two agreeing views or one view ≥ 0.60), **uncertain** (resembles someone, not clearly; no name in lists, the closest person only in the review), **unknown** (a clear face of nobody registered), **no evidence** (no face, face under 40 px, people too close, track lost, model mismatch). Only identified entries get a name.
+5. Permission is checked at the incident time, in the site time zone: authorised, wrong zone, outside hours, not started, expired, revoked or no permission. A recognised person who is not authorised is a **policy exception**, shown in red. Unknown and not-identified entries keep their normal alert.
+6. The operator sees the status, the evidence (views, face size, similarity and next closest), the face the camera saw next to the enrolled face, and answers same person / different person / can't tell. Any answer but "same person" removes the name and the flag.
+7. Console wording (2026-12-27, after NIST NISTIR 7709 / FRTE 1:N on human adjudication, the DOJ face-recognition best-practice report on automation bias, WCAG 2.2 1.4.1 and 4.1.3, and the GOV.UK Tag pattern): the four states are **Likely match**, **Unclear match**, **Unknown face** and **No face evidence**, each with its own icon and words, never colour alone; "Match rejected" after an operator says no. A machine match is never called certain: permission and policy statements read "If it is them…" and "Possible policy exception" until an operator answers "Same person". The camera's face is shown first, then the enrolled photo; the measured rate (1 of 6) is shown with every face check and on the people page.
+8. Test mode (`PEOPLE_TEST_IDENTITIES_ONLY`, on by default): only people marked as authorised test identities can be registered. Retired QR records are listed without their names and can only be deleted.
+9. Everything belongs to the browser profile that made it (people, faces, permissions, notes, audit). Enrolment, deletion and permissions need supervisor or admin. Every change is in an audit list without names. Deleting a person erases their name, role, templates, photos and permissions; past incidents keep their alert and snapshot and show "record deleted".
+
+Retired QR pilot data: not deleted. People and permissions from it are still read (permissions as every day, any time, between their dates; the person must give face-matching consent before enrolment). Card, check-in-point and check-in documents are no longer read or written, except that a deleted person's card is erased. Old incident notes show "from the retired QR-card pilot" with no name. Removing the remaining documents is a separate, owner-approved step.
+
+Measured locally on 2026-12-27 (simulated media: three Pexels warehouse clips of real people, 1280×720, real YOLO26s + ByteTrack + YuNet + SFace; enrolment from the other clips because no clip gives an 80 px enrolment face, so the enrolment gate was bypassed for this test only):
+- 9 zone entries, 9 alerts (identity does not affect alerting). 7 of 9 entries yielded faces (32–66 px); 1 no face.
+- Person enrolled (6 entries): 1 identified correctly (0.71), 3 uncertain, 1 unknown (missed), 1 face too small. Person not enrolled (8 entries): 0 named; 2 uncertain with the wrong closest person, shown without a name.
+- **False identity assignments: 0 of 14.** Correct identifications: 1 of 6. This is a very small sample, not an accuracy figure, and "same person" across clips was judged by clothing (a red cap), not verified.
+- Enrolment quality decides almost everything: the same camera views scored 0.71 against one set of enrolment crops and 0.07–0.13 against enlarged crops of the same tracks; photos of one person from one moment scored 0.81–0.93 with each other, but 0.28–0.38 across clips. A person who was not registered scored up to 0.44 against one enrolled photo (shown as uncertain, never named). Enrol from sharp, front-facing photos, and test at the real camera before relying on matches.
+- Alert delay: face work adds p50 0.03 ms, max 1.6 ms to the alert thread at real speed; the identity note arrives 4.0–4.3 s after the alert.
 
 **Acceptance criteria**
-- [ ] A feasibility test on our own consented footage reports match and false-match rates before a design is committed.
-- [ ] Enrolment, deletion and access to face data are limited to authorised roles, and logged.
-- [ ] Unknown people are never labelled as a registered person above the agreed false-match rate.
+- [x] Unknown people are never named (backend tests; 0 of 14 above).
+- [x] Enrolment, deletion and access to face data limited to supervisor/admin, per browser profile, and logged (backend tests).
+- [ ] A real-camera test with consenting staff at the intended camera position reports correct, uncertain, unknown and false-match counts before real enrolment.
+- [ ] Legal basis, notice and DPIA for face data agreed (decisions O19); website wording updated (O20).
 
 ## 10. Unattended objects
 
@@ -223,11 +251,11 @@ These apply to every feature.
 
 **Key behaviour.** Generated from stored incidents with the same filters as search. Times in PKT. The report states that detections are possible events unless reviewed.
 
-**Status: Planned.** No report code exists.
+**Status: Built.** The Reports page makes both files in the browser (`frontend/lib/report/`) from `GET /v1/incidents`; nothing is uploaded or stored. Limits: the newest 1,000 incidents of a period and snapshots for the newest 100, both stated in the report. The page is for supervisors and admins, but every operator can read the same incidents through the API.
 
 **Acceptance criteria**
-- [ ] For a given filter, the PDF and XLSX contain the same incidents as the API returns.
-- [ ] XLSX opens in Excel with one row per incident and correct types (dates as dates).
+- [x] For a given filter, the PDF and XLSX contain the same incidents as the API returns.
+- [x] XLSX opens in Excel with one row per incident and correct types (dates as dates).
 - [ ] Reports are available only to authorised roles.
 
 ## 12. Possible fall detection

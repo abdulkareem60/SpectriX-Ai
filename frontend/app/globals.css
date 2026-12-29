@@ -1,0 +1,247 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Shared theme. Dashboard tokens (Minal) and landing/sign-in tokens (Musaykah) live together;
+   the `.dark` class on <html> switches both (see components/ThemeToggle.tsx). */
+:root {
+  --background: #f1f5f9;
+  --foreground: #0f172a;
+  --cyan: #22d3ee;
+
+  --bg: #f8f9f7;
+  --card: #ffffff;
+  --raised: #eef1ee;
+  --line: rgba(16, 28, 44, 0.1);
+  --fg: #101c2c;
+  --fg2: #4a5868;
+  --fg3: #5c6979;
+  --brand: #0a6c7e;
+  --float: 0 16px 48px rgba(16, 28, 44, 0.1);
+
+  /* Operator console (Figma "SpectriX AI"). The design is dark only: these light values are derived from it. */
+  --ui-page: #f1f5f9;
+  --ui-side: #ffffff;
+  --ui-panel: #ffffff;
+  --ui-control: #e6edf4;
+  --ui-control-hover: #d8e2ec;
+  --ui-active: #d8f1f6;
+  --ui-line: #d3dde8;
+  --ui-text: #0f1c28;
+  --ui-muted: #4a5c6f;
+  --ui-dim: #5a6b7d;
+  --ui-accent: #0a6c7e;
+  --ui-ok: #0b6e49;
+  --ui-ok-bg: #dcf5ea;
+  --ui-danger: #b3261e;
+  --ui-danger-text: #8f1d18;
+  --ui-danger-bg: #fbe4e3;
+  --ui-danger-line: #efb5b2;
+  --ui-danger-pill: #fbe4e3;
+  --ui-warn: #845400;
+  --ui-warn-bg: #fdf0d5;
+  --ui-warn-line: #dcb96f;
+  --ui-fresh: #f4ecee;
+}
+
+.dark {
+  --background: #020617;
+  --foreground: #f1f5f9;
+
+  --bg: #0b1017;
+  --card: #121c28;
+  --raised: #0e151f;
+  --line: rgba(248, 249, 247, 0.1);
+  --fg: #f8f9f7;
+  --fg2: #a9b4c2;
+  --fg3: #7f8c9c;
+  --brand: #65d9e8;
+  --float: 0 16px 48px rgba(0, 0, 0, 0.4);
+
+  /* Values taken from the Figma file, except --ui-dim: the design's #62758b is below 4.5:1 on these panels. */
+  --ui-page: #0b1017;
+  --ui-side: #0e151f;
+  --ui-panel: #121c28;
+  --ui-control: #1b2a38;
+  --ui-control-hover: #243648;
+  --ui-active: #1a303c;
+  --ui-line: #263342;
+  --ui-text: #e9eff6;
+  --ui-muted: #8e9eb1;
+  --ui-dim: #7b8da2;
+  --ui-accent: #65d9e8;
+  --ui-ok: #65dbad;
+  --ui-ok-bg: #10251f;
+  --ui-danger: #ff8a8a;
+  --ui-danger-text: #ffb1af;
+  --ui-danger-bg: #30232b;
+  --ui-danger-line: #493039;
+  --ui-danger-pill: #3a272d;
+  --ui-warn: #f1c46f;
+  --ui-warn-bg: #332a1d;
+  --ui-warn-line: #6d5731;
+  --ui-fresh: #1b202b;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-cyan-glow: var(--cyan);
+
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-fg3: var(--fg3);
+  --color-brand: var(--brand);
+  --color-navy: #0e151f;
+  --color-teal: #65d9e8;
+
+  --color-ui-page: var(--ui-page);
+  --color-ui-side: var(--ui-side);
+  --color-ui-panel: var(--ui-panel);
+  --color-ui-control: var(--ui-control);
+  --color-ui-control-hover: var(--ui-control-hover);
+  --color-ui-active: var(--ui-active);
+  --color-ui-line: var(--ui-line);
+  --color-ui-text: var(--ui-text);
+  --color-ui-muted: var(--ui-muted);
+  --color-ui-dim: var(--ui-dim);
+  --color-ui-accent: var(--ui-accent);
+  --color-ui-ok: var(--ui-ok);
+  --color-ui-ok-bg: var(--ui-ok-bg);
+  --color-ui-danger: var(--ui-danger);
+  --color-ui-danger-text: var(--ui-danger-text);
+  --color-ui-danger-bg: var(--ui-danger-bg);
+  --color-ui-danger-line: var(--ui-danger-line);
+  --color-ui-danger-pill: var(--ui-danger-pill);
+  --color-ui-warn: var(--ui-warn);
+  --color-ui-warn-bg: var(--ui-warn-bg);
+  --color-ui-warn-line: var(--ui-warn-line);
+  --color-ui-fresh: var(--ui-fresh);
+  --color-ui-solid: #65d9e8; /* main button, same in both themes */
+  --color-ui-on-solid: #10262f;
+
+  /* Public website (app/(marketing)); light only, see .mk below */
+  --color-ink: #0b1017;
+  --color-ink-raised: #121c28;
+  --color-ink-line: #263342;
+  --color-on-ink: #f8f9f7;
+  --color-on-ink-muted: #a9b4c2;
+  --color-brand-tint: #e3f1f3;
+  --color-brand-hover: #085a69;
+  --color-line-strong: #b9c2c8;
+  --color-detect-person: #65d9e8;
+  --color-detect-zone: #f1c46f;
+  --color-detect-alert: #ff6b6b;
+  --color-status-early: #0b6e49;
+  --color-status-early-bg: #dcf5ea;
+  --color-status-dev: #845400;
+  --color-status-dev-bg: #fdf0d5;
+  --color-status-planned: #4a5c6f;
+  --color-status-planned-bg: #e6edf4;
+  --color-status-alert: #8f1d18;
+  --color-status-alert-bg: #fbe4e3;
+
+  --font-sans: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Public website: always the light palette, whatever theme the console last used. */
+.mk {
+  --bg: #f8f9f7;
+  --card: #ffffff;
+  --raised: #eef1ee;
+  --line: #dce1e3;
+  --fg: #101c2c;
+  --fg2: #4a5868;
+  --fg3: #5c6979;
+  --brand: #0a6c7e;
+  --float: 0 16px 48px rgba(16, 28, 44, 0.1);
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mk *,
+  .mk *::before,
+  .mk *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Operator console */
+
+.dark .console {
+  color-scheme: dark; /* scrollbars, selects and other browser-drawn parts */
+}
+
+/* Thin scrollbars in the theme's colours: the page area is the only one that normally scrolls. */
+.console * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-control-hover) transparent;
+}
+
+.console :focus-visible {
+  outline-color: var(--ui-accent);
+}
+
+.console dialog::backdrop {
+  background: rgb(4 8 13 / 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .console *,
+  .console *::before,
+  .console *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Printing a check-in card prints the card only, with the code 12 cm wide. */
+@media print {
+  body:has(.print-card) * {
+    visibility: hidden;
+  }
+  .print-card,
+  .print-card * {
+    visibility: visible !important;
+  }
+  .print-card {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 13cm;
+    margin: 0;
+    padding: 0;
+  }
+  .print-card svg {
+    width: 12cm;
+    max-width: none;
+  }
+}
