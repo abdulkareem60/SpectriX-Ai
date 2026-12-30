@@ -52,14 +52,18 @@ class WeaponSettings:
     max_missed: int
     frame_interval: int
     tiles: bool = False  # also check overlapping parts of the picture, for small weapons (about 4x the work)
+    second_look: bool = False  # enlarge what might be a weapon and check it again; not proven better, so off
 
     @classmethod
     def from_env(cls) -> "WeaponSettings":
         model = os.environ.get("WEAPON_MODEL", "/models/weapon.onnx")
         on = os.environ.get("WEAPON_DETECTION", "off") == "on" and os.path.isfile(model)
+        tiles = os.environ.get("WEAPON_TILES", "off") == "on"
+        # Measured at 5 checks a second with a weapon gone for 1 second being a new one (worker/eval/weapons/README.md).
+        twice = os.environ.get("WEAPON_SECOND_LOOK", "off") == "on" and not tiles
         return cls(on, model, float(os.environ.get("WEAPON_CONFIDENCE", "0.6")), int(os.environ.get("WEAPON_MIN_HITS", "2")),
-                   int(os.environ.get("WEAPON_MAX_MISSED", "10")), int(os.environ.get("WEAPON_FRAME_INTERVAL", "3")),
-                   os.environ.get("WEAPON_TILES", "off") == "on")
+                   int(os.environ.get("WEAPON_MAX_MISSED", "5" if twice else "10")),
+                   int(os.environ.get("WEAPON_FRAME_INTERVAL", "6" if twice else "3")), tiles, twice)
 
 
 WEAPONS = WeaponSettings.from_env()
@@ -187,7 +191,7 @@ class Camera:
         self.weapons: BackgroundWeaponDetector | None = None
         if worker.weapons.enabled:  # its own thread and CPU model per camera: person tracking never waits for it
             self.weapons = BackgroundWeaponDetector(OnnxWeaponDetector(worker.weapons.model, confidence=worker.weapons.confidence,
-                                                                       tiles=worker.weapons.tiles,
+                                                                       tiles=worker.weapons.tiles, second_look=worker.weapons.second_look,
                                                                        weak_confidence=max(0.0, worker.weapons.confidence - WEAK_MARGIN)),
                                                     name=f"weapons-{camera_id}")
         api = worker.api

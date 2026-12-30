@@ -89,9 +89,18 @@ class OnnxWeaponDetector:
     small weapons are found, but each check takes about four times as long and more ordinary things score high, so it
     needs a higher `confidence` (measured in worker/README.md, possible weapons).
 
+    `second_look`: the whole picture only proposes. Its best boxes, also unsure ones, are enlarged at three sizes and
+    checked again, and the score becomes the mean of the three. A pistol gets clearer when enlarged; a post or a
+    machine that looked like a weapon at one size usually does not at the others. Costs three model runs per proposal.
+
     `weak_confidence`: also return boxes from this score up to `confidence`, marked `weak`."""
 
     CLASS_NAMES = {0: "gun", 3: "knife"}
+    # Second look, measured in worker/eval/weapons/README.md. Change only together with a new measurement there.
+    PROPOSE = 0.20  # lowest score of the whole picture that earns a second look
+    MAX_LOOKS = 3  # proposals per picture, best first
+    ZOOMS = (2.0, 3.0, 4.0)  # side of the enlarged square / longer side of the box
+    SEEN = 0.10  # an enlarged picture that scores the weapon lower counts as 0
 
     def __init__(
         self,
@@ -101,6 +110,7 @@ class OnnxWeaponDetector:
         image_size: int = 640,
         tiles: bool = False,
         weak_confidence: float | None = None,
+        second_look: bool = False,
     ) -> None:
         if not 0.0 <= confidence <= 1.0:
             raise ValueError("confidence must be between 0 and 1")
@@ -108,6 +118,8 @@ class OnnxWeaponDetector:
             raise ValueError("weak_confidence must be between 0 and confidence")
         if not 0.0 <= nms_iou <= 1.0:
             raise ValueError("nms_iou must be between 0 and 1")
+        if tiles and second_look:
+            raise ValueError("tiles and second_look were never measured together; choose one")
         if image_size <= 0:
             raise ValueError("image_size must be positive")
 
@@ -119,6 +131,7 @@ class OnnxWeaponDetector:
         self._nms_iou = nms_iou
         self._image_size = image_size
         self._tiles = tiles
+        self._second_look = second_look
         self._session = ort.InferenceSession(
             model, providers=["CPUExecutionProvider"]
         )
@@ -137,17 +150,55 @@ class OnnxWeaponDetector:
         return [(o, 0, o + short, short) if width >= height else (0, o, short, o + short) for o in starts]
 
     def update(self, frame: np.ndarray) -> list[WeaponDetection]:
-        import cv2
-
         if frame is None or frame.ndim != 3 or frame.shape[2] != 3:
             raise ValueError("frame must be a valid BGR image")
 
+        if self._second_look:
+            return self._look_twice(frame)
         height, width = frame.shape[:2]
-        found = [self._detect(frame)]
+        found = [self._detect(frame, self._floor)]
         for x1, y1, x2, y2 in self.tile_boxes(width, height) if self._tiles else []:
-            boxes, scores, classes = self._detect(frame[y1:y2, x1:x2])
+            boxes, scores, classes = self._detect(frame[y1:y2, x1:x2], self._floor)
             found.append((boxes + np.array([x1, y1, x1, y1], np.float32), scores, classes))
-        boxes, scores, classes = (np.concatenate(part) for part in zip(*found, strict=True))
+        return self._best(*(np.concatenate(part) for part in zip(*found, strict=True)), self._floor)
+
+    def _look_twice(self, frame: np.ndarray) -> list[WeaponDetection]:
+        height, width = frame.shape[:2]
+        ids = {name: i for i, name in self.CLASS_NAMES.items()}
+        boxes, scores, classes = [], [], []
+        for proposal in self._best(*self._detect(frame, self.PROPOSE), self.PROPOSE)[:self.MAX_LOOKS]:
+            seen = dict.fromkeys(ids, 0.0)
+            for zoom in self.ZOOMS:
+                x1, y1, x2, y2 = self.zoom_square(proposal.box, width, height, zoom)
+                near = [d for d in self._best(*self._detect(frame[y1:y2, x1:x2], self.SEEN), self.SEEN)
+                        if self._iou((d.box[0] + x1, d.box[1] + y1, d.box[2] + x1, d.box[3] + y1), proposal.box) >= 0.3]
+                for name in seen:
+                    seen[name] += max((d.score for d in near if d.weapon_class == name), default=0.0) / len(self.ZOOMS)
+            name = max(seen, key=lambda n: seen[n])  # enlarged, the model also tells gun and knife apart better
+            if seen[name] >= self._floor:
+                boxes.append(proposal.box)
+                scores.append(seen[name])
+                classes.append(ids[name])
+        return self._best(np.array(boxes, np.float32).reshape(-1, 4), np.array(scores, np.float32), np.array(classes, int), self._floor)
+
+    @staticmethod
+    def zoom_square(box: tuple[float, float, float, float], width: int, height: int, zoom: float) -> tuple[int, int, int, int]:
+        """The part of the picture around a box: `zoom` times its longer side, at least 96 pixels, inside the picture."""
+        side = max(zoom * max(box[2] - box[0], box[3] - box[1]), 96)
+        w, h = int(min(side, width)), int(min(side, height))
+        x = int(min(max(0, (box[0] + box[2]) / 2 - w / 2), width - w))
+        y = int(min(max(0, (box[1] + box[3]) / 2 - h / 2), height - h))
+        return x, y, x + w, y + h
+
+    @staticmethod
+    def _iou(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+        inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+        return inter / union if union > 0 else 0.0
+
+    def _best(self, boxes: np.ndarray, scores: np.ndarray, classes: np.ndarray, floor: float) -> list[WeaponDetection]:
+        """One box per weapon and class (non-maximum suppression), best first."""
+        import cv2
 
         detections: list[WeaponDetection] = []
         for class_id, weapon_class in self.CLASS_NAMES.items():
@@ -156,14 +207,14 @@ class OnnxWeaponDetector:
                 continue
             xyxy, conf = boxes[mine], scores[mine]
             xywh = np.concatenate([xyxy[:, :2], xyxy[:, 2:] - xyxy[:, :2]], axis=1)
-            kept = cv2.dnn.NMSBoxes(xywh.tolist(), conf.tolist(), self._floor, self._nms_iou)
+            kept = cv2.dnn.NMSBoxes(xywh.tolist(), conf.tolist(), floor, self._nms_iou)
             for i in np.asarray(kept, dtype=int).reshape(-1):
                 score = float(conf[i])
                 detections.append(WeaponDetection(weapon_class, tuple(float(v) for v in xyxy[i]), score, score < self._confidence))
         return sorted(detections, key=lambda item: item.score, reverse=True)
 
-    def _detect(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """One model run: boxes (x1, y1, x2, y2 in pixels of `image`), scores and class ids at or above the lowest score kept."""
+    def _detect(self, image: np.ndarray, floor: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """One model run: boxes (x1, y1, x2, y2 in pixels of `image`), scores and class ids from `floor` up."""
         import cv2
 
         h, w = image.shape[:2]
@@ -183,7 +234,7 @@ class OnnxWeaponDetector:
         rows = raw[0].T
         classes = rows[:, 4:].argmax(axis=1)
         scores = rows[:, 4:].max(axis=1)
-        keep = (scores >= self._floor) & np.isin(classes, list(self.CLASS_NAMES))
+        keep = (scores >= floor) & np.isin(classes, list(self.CLASS_NAMES))
         rows, classes, scores = rows[keep], classes[keep], scores[keep]
         half = rows[:, 2:4] / 2
         boxes = (np.concatenate([rows[:, :2] - half, rows[:, :2] + half], axis=1) - [pad_x, pad_y, pad_x, pad_y]) / scale
@@ -194,7 +245,7 @@ class OnnxWeaponDetector:
     def describe(self) -> str:
         return (
             f"{self._model_path} on CPU "
-            f"(conf {self._confidence}, NMS IoU {self._nms_iou}{', tiles' if self._tiles else ''})"
+            f"(conf {self._confidence}, NMS IoU {self._nms_iou}{', tiles' if self._tiles else ''}{', second look' if self._second_look else ''})"
         )
 
 

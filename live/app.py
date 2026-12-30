@@ -14,7 +14,8 @@ SPECTRIX_YOLO_WEIGHTS (a local .pt file).
 Possible-weapon alerts (staging flag, off by default): give SPECTRIX_WEAPON_MODEL=<path to the ECE Connect T1 ONNX file>
 at deploy. Its SHA-256 must be WEAPON_MODEL_SHA256 (see worker/README.md for where it comes from). Optional tuning:
 SPECTRIX_WEAPON_CONFIDENCE, SPECTRIX_WEAPON_MIN_HITS, SPECTRIX_WEAPON_MAX_MISSED, SPECTRIX_WEAPON_FRAME_INTERVAL,
-SPECTRIX_WEAPON_TILES=on (also check parts of the picture, for small weapons).
+SPECTRIX_WEAPON_TILES=on (also check parts of the picture, for small weapons), SPECTRIX_WEAPON_SECOND_LOOK=on (enlarge
+what might be a weapon and check it again; not proven better, see worker/eval/weapons/README.md).
 Deploy again without SPECTRIX_WEAPON_MODEL to turn it off.
 """
 import hashlib, os, time
@@ -36,7 +37,7 @@ if WEAPON_MODEL and modal.is_local():
         raise SystemExit(f"SPECTRIX_WEAPON_MODEL has SHA-256 {digest}, not the pinned {WEAPON_MODEL_SHA256}; refusing to deploy it")
     WEAPON_ENV = {"WEAPON_DETECTION": "on", "WEAPON_MODEL": "/models/weapon.onnx",
                   **{k: os.environ[f"SPECTRIX_{k}"] for k in ("WEAPON_CONFIDENCE", "WEAPON_MIN_HITS", "WEAPON_MAX_MISSED", "WEAPON_FRAME_INTERVAL",
-                                                          "WEAPON_TILES")
+                                                          "WEAPON_TILES", "WEAPON_SECOND_LOOK")
                      if os.environ.get(f"SPECTRIX_{k}")}}
 APP_NAME, REGIONS = "spectrix-live", ["ap", "me"]
 # Dashboard cameras a device may publish as. Must match NEXT_PUBLIC_LIVE_CAMERAS on the website.

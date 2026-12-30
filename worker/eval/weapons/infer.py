@@ -108,7 +108,7 @@ def main() -> None:
     a.out.mkdir(parents=True, exist_ok=True)
 
     weapon = OnnxWeaponDetector.__new__(OnnxWeaponDetector)  # the production decoder with a memory-saving session
-    weapon._floor, weapon._confidence, weapon._nms_iou, weapon._image_size, weapon._tiles = FLOOR, FLOOR, 0.45, 640, False
+    weapon._floor, weapon._confidence, weapon._nms_iou, weapon._image_size, weapon._tiles, weapon._second_look = FLOOR, FLOOR, 0.45, 640, False, False
     weapon._session = session(a.weapon, a.threads)
     weapon._input_name, weapon._output_name = weapon._session.get_inputs()[0].name, weapon._session.get_outputs()[0].name
     views = a.views.split(",")

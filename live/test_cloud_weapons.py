@@ -22,10 +22,16 @@ with tempfile.NamedTemporaryFile(suffix=".onnx", delete=False) as f:
     f.write(b"x")
 os.environ["WEAPON_MODEL"] = f.name; os.environ["WEAPON_CONFIDENCE"] = "0.7"; os.environ["WEAPON_MIN_HITS"] = "3"
 s = CW.WeaponSettings.from_env()
-assert s.enabled and s.model == f.name and s.confidence == 0.7 and s.min_hits == 3 and s.frame_interval == 3 and s.tiles is False
+assert s.enabled and s.model == f.name and s.confidence == 0.7 and s.min_hits == 3 and s.tiles is False
+assert s.second_look is False and (s.frame_interval, s.max_missed) == (3, 10)
 os.environ["WEAPON_TILES"] = "on"
-assert CW.WeaponSettings.from_env().tiles is True
+os.environ["WEAPON_SECOND_LOOK"] = "on"
+t = CW.WeaponSettings.from_env()
+assert t.tiles is True and t.second_look is False  # never both
 os.environ.pop("WEAPON_TILES")
+t = CW.WeaponSettings.from_env()
+assert t.second_look is True and (t.frame_interval, t.max_missed) == (6, 5)  # as measured: 5 checks a second, 1 second
+os.environ.pop("WEAPON_SECOND_LOOK")
 os.environ.pop("WEAPON_DETECTION")
 d = CW.WeaponSettings.from_env()
 assert not d.enabled and (d.confidence, d.min_hits, d.max_missed) == (0.7, 3, 10)  # tuning without the flag changes nothing
@@ -52,7 +58,7 @@ assert len(cam.worker.alerts) == 2
 
 # 3. A camera with the flag on gets its own background detector and reports it in the status.
 class FakeOnnx:
-    def __init__(s, model, confidence, tiles, weak_confidence): s.model, s.confidence, s.tiles, s.weak = model, confidence, tiles, weak_confidence
+    def __init__(s, model, confidence, tiles, weak_confidence, second_look): s.model, s.confidence, s.tiles, s.weak, s.twice = model, confidence, tiles, weak_confidence, second_look
     def update(s, img): return []
 CW.OnnxWeaponDetector = FakeOnnx
 class RW:
@@ -65,6 +71,7 @@ try:
     assert isinstance(c.weapons, CW.BackgroundWeaponDetector) and c.weapons._detector.confidence == 0.6
     assert abs(c.weapons._detector.weak - 0.45) < 1e-9
     assert c.weapons._detector.tiles is False  # only with WEAPON_TILES=on
+    assert c.weapons._detector.twice is RW.weapons.second_look
 finally:
     c.close()
 RW.weapons = CW.WeaponSettings(False, "m.onnx", 0.6, 2, 10, 3)
