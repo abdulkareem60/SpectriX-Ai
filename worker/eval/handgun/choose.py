@@ -21,20 +21,24 @@ def load(model: str, part: str) -> list[dict]:
 
 
 chosen = {}
+only = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None
 for folder in sorted((media / "handgun-boxes").iterdir()):
     model = folder.name
+    if only not in (None, model):
+        continue
     photos, clips, cctv = (load(model, p) for p in ("photos", "clips", "meva-development"))
     free = [r for r in cctv + [r for r in clips if not CLIPS[r["id"]][0]["weapons"]]]
     armed = [r for r in clips if CLIPS[r["id"]][0]["weapons"]]
     hours = sum(len(r["t"]) for r in free) / 2 / 3600
-    print(f"\n== {model}: {len(photos)} photos, {len(armed)} clips with guns, {hours:.2f} h without")
+    print(f"\n== {model}: {len(photos)} photos, {len(armed)} clips with guns, {hours:.2f} h without", flush=True)
+    facts = {r["id"]: truth(PHOTOS[r["id"]], r["size"], media) for r in photos}
     table = []
     for step in range(1, 20):
         t = step * 0.05
         false = sum(len(alerts(r, t)) for r in free)
         harmless, bad, guns, found = 0, 0, 0, 0
         for r in photos:
-            weapons, other = truth(PHOTOS[r["id"]], r["size"], media)
+            weapons, other = facts[r["id"]]
             boxes = [b[1:] for b in r["guns"][0] if b[0] >= t]
             if not weapons and not other:
                 harmless, bad = harmless + 1, bad + bool(boxes)
