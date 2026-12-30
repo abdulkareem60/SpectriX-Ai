@@ -95,7 +95,7 @@ export function byZone(items: Incident[]): (CountRow & { zone: string; camera: s
   const map = new Map<string, { zone: string; camera: string; count: number }>();
   for (const i of items) {
     const key = `${i.zone_id}|${i.camera_id}`;
-    const row = map.get(key) ?? { zone: i.zone_id, camera: i.camera_id, count: 0 };
+    const row = map.get(key) ?? { zone: i.zone_id ?? "", camera: i.camera_id, count: 0 };
     row.count++;
     map.set(key, row);
   }
@@ -177,4 +177,4 @@ export function patternSentence(grid: number[][]): string {
 export function cameraOptions(items: Incident[], known: string[]): string[] {
   return [...new Set([...known, ...items.map((i) => i.camera_id)])].sort((a, b) => cameraName(a).localeCompare(cameraName(b)));
 }
-export const zoneOptions = (items: Incident[]): string[] => [...new Set(items.map((i) => i.zone_id))].sort((a, b) => zoneName(a).localeCompare(zoneName(b)));
+export const zoneOptions = (items: Incident[]): string[] => [...new Set(items.flatMap((i) => (i.zone_id ? [i.zone_id] : [])))].sort((a, b) => zoneName(a).localeCompare(zoneName(b)));

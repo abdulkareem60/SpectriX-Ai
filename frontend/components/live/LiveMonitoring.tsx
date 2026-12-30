@@ -172,8 +172,11 @@ export default function LiveMonitoring() {
         setLastStatusAt(Date.now());
         setAnalysed(Object.values(statusRef.current).filter((c) => c.live && c.seconds_since_analysed < 3).length);
       } else if (topic === "alert") {
-        const e = m.event as { camera_id: string; zone_id: string; track_id: number };
-        const line = `${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${m.joined ? `Another entry on ${camName(e.camera_id)}. Added to the open incident.` : `Restricted zone entry on ${camName(e.camera_id)}. Saved to incidents.`}`;
+        const e = m.event as { camera_id: string; event_type?: string; weapon_class?: string };
+        const at = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        const line = e.event_type === "weapon_detected"
+          ? `${at} · Possible ${e.weapon_class === "gun" ? "gun" : e.weapon_class === "knife" ? "knife" : "weapon"} on ${camName(e.camera_id)}. Check the snapshot in incidents.`
+          : `${at} · ${m.joined ? `Another entry on ${camName(e.camera_id)}. Added to the open incident.` : `Restricted zone entry on ${camName(e.camera_id)}. Saved to incidents.`}`;
         const id = ++alertSeq.current;
         setAlerts((a) => [{ id, text: line }, ...a].slice(0, 5));
       }

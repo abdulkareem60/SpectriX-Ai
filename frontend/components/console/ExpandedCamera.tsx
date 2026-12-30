@@ -7,7 +7,7 @@ import Select from "../Select";
 import type { DetectionStatus } from "@/lib/useDetectionStatus";
 import type { IncidentsState } from "@/lib/useIncidents";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
-import { eventLabel, shortId } from "@/lib/incidents";
+import { incidentTitle, shortId } from "@/lib/incidents";
 import { agoText, clockPKT, useNow } from "@/lib/time";
 import type { Incident } from "@/types/incident";
 
@@ -36,7 +36,7 @@ export function CameraPanels({ state, detection, onReview, onRetry }: CameraPane
         <section className="relative rounded-[10px] border border-ui-danger-line bg-ui-panel px-[19px] pb-[19px] pt-5 dark:border-[#63404a]" data-testid="camera-needs-review">
           <span className="absolute -left-px top-3 h-[55px] w-[3px] rounded-full bg-ui-danger" />
           <p className="text-[11px] font-semibold text-ui-danger">NEEDS REVIEW</p>
-          <h2 className="mt-4 text-[19px] font-semibold leading-6">{eventLabel(incident.event_type)}</h2>
+          <h2 className="mt-4 text-[19px] font-semibold leading-6">{incidentTitle(incident)}</h2>
           <p className="mt-2 text-xs text-ui-muted">A person may have entered a restricted area.</p>
           <dl className="mt-4 grid grid-cols-[113px_1fr] gap-y-[17px] border-t border-ui-line pt-5 text-xs leading-4">
             <dt className="text-ui-muted">Incident</dt>

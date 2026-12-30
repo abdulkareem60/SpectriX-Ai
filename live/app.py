@@ -10,8 +10,13 @@ Deploy (from the repository root):   sh live/run.sh deploy live/app.py
 Needs two Modal secrets: `custom-secret` (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) and `spectrix-live-api`
 (NIGAHSENSE_API_URL, LIVE_RUNNER_KEY: the same value as the API's LIVE_RUNNER_KEY). The YOLO weights come from
 SPECTRIX_YOLO_WEIGHTS (a local .pt file).
+
+Possible-weapon alerts (staging flag, off by default): give SPECTRIX_WEAPON_MODEL=<path to the ECE Connect T1 ONNX file>
+at deploy. Its SHA-256 must be WEAPON_MODEL_SHA256 (see worker/README.md for where it comes from). Optional tuning:
+SPECTRIX_WEAPON_CONFIDENCE, SPECTRIX_WEAPON_MIN_HITS, SPECTRIX_WEAPON_MAX_MISSED, SPECTRIX_WEAPON_FRAME_INTERVAL.
+Deploy again without SPECTRIX_WEAPON_MODEL to turn it off.
 """
-import os, time
+import hashlib, os, time
 from pathlib import Path
 import modal
 
@@ -20,6 +25,17 @@ WORKER = HERE.parent / "worker"
 WEIGHTS = Path(os.environ.get("SPECTRIX_YOLO_WEIGHTS", WORKER / "models" / "yolo26s.pt"))
 # Registered People: a folder with the YuNet and SFace ONNX files (worker/nigah_worker/faces.py). Unset: no face matching.
 FACE_MODELS = os.environ.get("SPECTRIX_FACE_MODEL_DIR", "")
+# Possible weapons: ECE-Software/connect-t1-weapon-fp32 model.onnx at revision c7a093b (file last changed in f62da8f).
+WEAPON_MODEL = os.environ.get("SPECTRIX_WEAPON_MODEL", "")
+WEAPON_MODEL_SHA256 = "d300e36bb5c1939e0ca0717e7523fcee93d8a4cb502ec407e21f596d26935068"
+WEAPON_ENV = {"WEAPON_DETECTION": "off"}
+if WEAPON_MODEL and modal.is_local():
+    digest = hashlib.sha256(Path(WEAPON_MODEL).read_bytes()).hexdigest()
+    if digest != WEAPON_MODEL_SHA256:
+        raise SystemExit(f"SPECTRIX_WEAPON_MODEL has SHA-256 {digest}, not the pinned {WEAPON_MODEL_SHA256}; refusing to deploy it")
+    WEAPON_ENV = {"WEAPON_DETECTION": "on", "WEAPON_MODEL": "/models/weapon.onnx",
+                  **{k: os.environ[f"SPECTRIX_{k}"] for k in ("WEAPON_CONFIDENCE", "WEAPON_MIN_HITS", "WEAPON_MAX_MISSED", "WEAPON_FRAME_INTERVAL")
+                     if os.environ.get(f"SPECTRIX_{k}")}}
 APP_NAME, REGIONS = "spectrix-live", ["ap", "me"]
 # Dashboard cameras a device may publish as. Must match NEXT_PUBLIC_LIVE_CAMERAS on the website.
 CAMERAS = frozenset({"cam-staging", "cam-2", "cam-3", "cam-4"})
@@ -34,7 +50,8 @@ gpu_image = (
     .apt_install("libgl1", "libglib2.0-0", "libxcb1", "libsm6", "libxext6")
     .pip_install("torch==2.15.0", "torchvision==0.29.2", "ultralytics==8.4.210", "opencv-python==5.0.0.93", "numpy==2.5.4", "lap==0.5.14")
     .pip_install("livekit==1.3.0", "livekit-api==2.0.1", "httpx==0.28.1", "pydantic==2.14.3", "pydantic-settings==2.16.2")
-    .env({"YOLO_OFFLINE": "true", "YOLO_CONFIG_DIR": "/tmp", "PYTHONPATH": "/live"})
+    .pip_install("onnxruntime==1.32.0")  # possible-weapon model, on the CPU so it never competes with person detection
+    .env({"YOLO_OFFLINE": "true", "YOLO_CONFIG_DIR": "/tmp", "PYTHONPATH": "/live", **WEAPON_ENV})
 )
 web_image = (modal.Image.debian_slim(python_version="3.14").pip_install("fastapi==0.162.2", "livekit-api==2.0.1")
              .env({"PYTHONPATH": "/live"}))
@@ -44,6 +61,8 @@ if modal.is_local():
                  .add_local_file(HERE / "session.py", "/live/session.py"))
     if FACE_MODELS:
         gpu_image = gpu_image.add_local_dir(FACE_MODELS, "/models/faces")
+    if WEAPON_ENV["WEAPON_DETECTION"] == "on":
+        gpu_image = gpu_image.add_local_file(WEAPON_MODEL, "/models/weapon.onnx")
     web_image = web_image.add_local_file(HERE / "session.py", "/live/session.py")
 app = modal.App(APP_NAME, secrets=[modal.Secret.from_name("custom-secret"), modal.Secret.from_name("spectrix-live-api")])
 store = modal.Dict.from_name(APP_NAME, create_if_missing=True)

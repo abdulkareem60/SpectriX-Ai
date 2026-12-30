@@ -44,5 +44,6 @@ const LIVE_NAMES: Record<string, string> = Object.fromEntries(
 
 export const cameraName = (id: string): string => (id === MONITORED_CAMERA?.id ? MONITORED_CAMERA.name : (LIVE_NAMES[id] ?? readable(id)));
 export const cameraCode = (id: string): string | null => (id === MONITORED_CAMERA?.id ? MONITORED_CAMERA.code : null);
-/** Incidents carry the zone's ID only, which is made from the name it was first saved with. */
-export const zoneName = (id: string): string => readable(id);
+/** Incidents carry the zone's ID only, which is made from the name it was first saved with. A possible weapon has no
+ * zone: it can be anywhere in the picture. */
+export const zoneName = (id: string | null | undefined): string => (id ? readable(id) : "Whole camera view");

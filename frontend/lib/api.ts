@@ -1,4 +1,4 @@
-import type { ApiErrorBody, Incident, IncidentList, IncidentStatus } from "@/types/incident";
+import type { ApiErrorBody, Incident, IncidentList, IncidentStatus, ReviewOutcome } from "@/types/incident";
 import type { AuditEntry, FaceTemplate, IncidentIdentity, Permission, PermissionInput, Person, Role, Site, Verdict } from "@/types/people";
 import type { Zone } from "@/types/zone";
 import { browserProof, PROOF_HEADER, recoverFromProofError } from "./browserKey";
@@ -173,6 +173,13 @@ export async function getIncident(token: string, incidentId: string, signal?: Ab
  * POST /v1/incidents/{id}/acknowledge (operator ID token required). The API records who and when. Repeating it is
  * harmless: the first acknowledgement and its note are kept, so use the returned incident, not what was sent.
  */
+/** Records an operator's answer for an incident (for a possible weapon: is it one?). "unreviewed" takes it back. */
+export async function reviewIncident(token: string, incidentId: string, outcome: ReviewOutcome): Promise<Incident> {
+  const body = (await request(`/v1/incidents/${encodeURIComponent(incidentId)}/review`, { token, method: "POST", json: { outcome } })) as Partial<Incident> | null;
+  if (body?.id !== incidentId || body.review_outcome !== outcome) throw new ApiError("bad_response", "The API did not confirm the review.");
+  return body as Incident;
+}
+
 export async function acknowledgeIncident(token: string, incidentId: string, note: string): Promise<Incident> {
   const body = (await request(`/v1/incidents/${encodeURIComponent(incidentId)}/acknowledge`, {
     token,

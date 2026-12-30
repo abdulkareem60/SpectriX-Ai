@@ -96,7 +96,7 @@ export async function pdfReport({ items, choices, facts, notices, pictures }: Re
       y += text(doc, `${label}: ${rows.map((r) => `${r.label} ${r.count}`).join(" · ")}`, M, y, width) + 1;
     };
     counts("By camera", countBy(items, (i) => i.camera_id, cameraName));
-    counts("By zone", countBy(items, (i) => i.zone_id, zoneName));
+    counts("By zone", countBy(items, (i) => i.zone_id ?? "", zoneName));
     autoTable(doc, {
       startY: y + 3,
       margin: { left: M, right: M, top: M, bottom: FOOT + 2 },

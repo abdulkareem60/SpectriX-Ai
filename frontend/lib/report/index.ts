@@ -3,7 +3,7 @@
 
 import { fetchEvidence, listIdentities } from "../api";
 import { SITE_NAME, cameraName, zoneName } from "../cameras";
-import { eventLabel, snapshotUri } from "../incidents";
+import { snapshotUri } from "../incidents";
 import { type Period, dateTimePKT, dayToInput, periodRange, periodText } from "../insights";
 import { PERIOD_LIMIT, readPeriod } from "../useIncidentPeriod";
 import type { Incident, IncidentStatus } from "@/types/incident";
@@ -119,7 +119,7 @@ export async function createReport(
     facts: [
       ["Site", SITE_NAME],
       ["Period", periodText(choices.period)],
-      ["Event", eventLabel("restricted_zone_entry")],
+      ["Events", "Restricted zone entries and possible weapons (a possible weapon is a detector’s guess for an operator to check)"],
       ["Cameras", choices.camera ? cameraName(choices.camera) : "All cameras"],
       ["Zones", choices.zone ? zoneName(choices.zone) : "All zones"],
       ["Status", choices.status ? statusLabel(choices.status) : "All statuses"],

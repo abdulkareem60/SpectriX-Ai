@@ -220,8 +220,8 @@ function Reports() {
           </Group>
 
           <h3 className="mt-6 text-[13px] font-semibold">5. Event</h3>
-          <p className="mt-3 text-[13px]">Restricted zone entry</p>
-          <p className="mt-1 text-xs text-ui-muted">The only event type SpectriX Ai records today.</p>
+          <p className="mt-3 text-[13px]">Restricted zone entries and possible weapons</p>
+          <p className="mt-1 text-xs text-ui-muted">Both are included. A possible weapon is a detector&apos;s guess for an operator to check.</p>
 
           {formAndFile}
           <p className="mt-3 text-xs text-ui-muted">Uses saved incident records. Statuses are as of the moment you create the report.</p>
@@ -310,7 +310,7 @@ function Results({ items, period, truncated, uid, onReview, onTryWeek, camera }:
   const [showAll, setShowAll] = useState(false);
   const acknowledged = items.filter((i) => i.status === "acknowledged").length;
   const byCamera = countBy(items, (i) => i.camera_id, cameraName);
-  const byZone = countBy(items, (i) => i.zone_id, zoneName);
+  const byZone = countBy(items, (i) => i.zone_id ?? "", zoneName);
   const rows = showAll ? items : items.slice(0, ROWS_SHOWN);
   const when = period.first === period.last ? `on ${dayLabel(period.first)}` : `between ${dayLabel(period.first)} and ${dayLabel(period.last)}`;
 

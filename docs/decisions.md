@@ -20,6 +20,7 @@ When the owner approves a decision, add it here with the quote, date and where i
 
 | # | Decision | Date | Owner's words | Where |
 |---|---|---|---|---|
+| P2 | Weapon detection model for the staging integration: **ECE Connect T1** (`ECE-Software/connect-t1-weapon-fp32`, pinned at `c7a093b`, SHA-256 `d300e36b…26935068`), the model Hania used; keep the feature off on staging while results are unreliable. Licence (AGPL in the file's metadata) stays open under O8 | 2026-12-30 | "Hania confirmed the weapon model is ECE Connect T1 (ECE-Software/connect-t1-weapon-fp32). Use this model for the integration, not tinylens. Pin its exact version, verify its input/output and four classes against Hania’s decoder, then complete the live worker → API → incident → alert wiring. Test weapon and non-weapon footage before enabling staging alerts; keep the feature off if results are unreliable. Production unchanged." | Owner's answer to Claude Code, 2026-12-30 |
 | P1 | First Registered People use case: flag a registered contractor or staff member seen in an area, or at a time, they are not authorised for. The QR-card check-in pilot (C10) is retired | 2026-12-27 | "I have chosen the first Registered People use case: detect when a registered contractor or staff member appears in an area, or at a time, for which they are not authorised. The existing QR-card/check-in workflow is not the product direction." | Owner's task message to Claude Code, 2026-12-27 |
 
 ## Audit of the former A-rows (2026-12-26)
@@ -88,7 +89,7 @@ Known limits, so the claim is **not** "every person always gets exactly one inci
 | O5 | Alert channel beyond the app (email, messaging) | Web Push exists (C13) |
 | O6 | Production hosting and deployment method | project-brief §9 |
 | O7 | Face recognition and fall-detection models | Face matching for Registered People is built on a local branch (C14), not approved; fall detection not built |
-| O8 | Is Ultralytics' AGPL-3.0 licence acceptable? | project-brief §4 |
+| O8 | Is Ultralytics' AGPL-3.0 licence acceptable? | project-brief §4. Also covers the weapon model (P2): its card says Apache-2.0 but the file's metadata says Ultralytics 8.4.171, AGPL-3.0; its training data's licence is unknown (2026-12-30) |
 | O9 | When to migrate the old `nigah*` identifiers | C6 |
 | O10 | Make CI a required check on `main`; add frontend CI | CONTRIBUTING: "until an admin adds them" |
 | O11 | Merge PR #7 (`staging` → `main`) | Needs a reviewer |

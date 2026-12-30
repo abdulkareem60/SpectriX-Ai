@@ -10,7 +10,7 @@ import { useConsoleData } from "./ConsoleData";
 import { cameraName, zoneName } from "@/lib/cameras";
 import { useIdentities } from "@/lib/people";
 import type { IncidentsState } from "@/lib/useIncidents";
-import { entriesLabel, eventLabel } from "@/lib/incidents";
+import { entriesLabel, incidentTitle } from "@/lib/incidents";
 import { agoText, clockPKT, dayPKT, useNow } from "@/lib/time";
 import type { Incident } from "@/types/incident";
 import type { IncidentIdentity } from "@/types/people";
@@ -85,7 +85,7 @@ function Row({ incident: inc, identity, first, now, onReview }: { incident: Inci
     >
       {isNew && <span className="absolute bottom-2 left-0 top-[7px] w-0.5 rounded-full bg-ui-danger" />}
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[13px] font-medium leading-4">{eventLabel(inc.event_type)}</p>
+        <p className="text-[13px] font-medium leading-4">{incidentTitle(inc)}</p>
         <IncidentStatusBadge status={inc.status} className="-mt-1" />
       </div>
       <p className="mt-1.5 truncate text-xs leading-4 text-ui-muted">

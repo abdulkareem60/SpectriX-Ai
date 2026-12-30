@@ -320,6 +320,30 @@ Used by the GPU worker (`live/cloud_worker.py`) when the YuNet and SFace ONNX fi
 
 `tests/test_tracking_regression.py` replays the **real detector output** around the sample-video occlusion (`tests/fixtures/vtest_occlusion_detections.json`, numbers only, no video) through the real tracker and zone rule. It checks three things: the fixed setup sends one alert per person, the old setup still reproduces the duplicate (so the fixture keeps proving something), and neither change works alone. These tests need Ultralytics and PyTorch; they are skipped with the light `requirements-test.txt` install. CI runs both installs.
 
+## Possible weapons (`OnnxWeaponDetector`, staging flag, **off**)
+
+Built by Hania (`c86a82c`): a second, independent detector that looks for guns and knives anywhere in the picture and sends a v2 event ([contract](../contracts/vision-event.v2.schema.json)) to `POST /v1/events`. Each occurrence (the same class in about the same place across checks) gets one idempotency key, so one occurrence is one incident. The console shows it as **"Possible gun" / "Possible knife"** with a snapshot and a "Does the snapshot show a weapon?" question; the answer is only recorded (`POST /v1/incidents/{id}/review`), nothing is enforced.
+
+**Model** (owner's choice, [decisions](../docs/decisions.md) P2): `ECE-Software/connect-t1-weapon-fp32`, `model.onnx` at revision `c7a093b53e59ce25abac9d35aa4fc1122915832f` (file last changed in `f62da8f`), 12,268,102 bytes, SHA-256 `d300e36bb5c1939e0ca0717e7523fcee93d8a4cb502ec407e21f596d26935068` (matches the Hugging Face LFS hash). Never in the repo. Input `images [1,3,640,640]`, output `output0 [1,8,8400]`, classes `0 Gun, 1 explosion, 2 grenade, 3 knife` (only 0 and 3 alert). **Licence conflict:** the card says Apache-2.0, but the file's own metadata says Ultralytics 8.4.171, **AGPL-3.0**, trained on a Kaggle dataset `threat-detection-3849` whose licence could not be found. That joins the open AGPL question (O8).
+
+**Measured 2026-12-30 (CPU, this decoder; Open Images V7 test photos, CC BY 2.0, and synthetic or AI-generated clips; no real camera):**
+
+| Setting | Guns found (130 photos) | Knives found (130) | Lookalike photos alerted (126) |
+|---|---|---|---|
+| 0.35 (card default) | 117 (90%) | 46 (35%) | 33 (26%) |
+| 0.50 | 105 (81%) | 34 (26%) | 18 (14%) |
+| 0.60 | 89 (68%) | 26 (20%) | 11 (9%) |
+
+Knives: swords 1/20, kitchen knives 0/3; 15 knife photos were called only "gun". Lookalikes most often alerted: baseball bats, tennis rackets, remotes. On synthetic CCTV-like clips (photos small in a 640x360 frame, noise, JPEG; 20 per group) at **0.6 with 2 confirming checks**: guns 14/20, knives 6/20, lookalikes 1/20, about 0.4 s from the weapon appearing, about 1 incident per occurrence. On 107 s of weapon-free AI-generated industry loops (the website clips) the same setting raised **4 false alerts (about 1 every 30 s; 2 were pallet racks in the warehouse clip called "gun")**; 0.35 with no confirmation raised 24. CPU time 145 ms per photo (p50), 200–280 ms per check with 2–3 cameras sharing a laptop CPU.
+
+**So the flag stays off.** Before turning it on: test real CCTV footage (with and without weapons), get far fewer false alerts, and settle O8.
+
+Live GPU worker settings (`live/cloud_worker.py`, `WeaponSettings`): the check runs on its own thread on the CPU (`BackgroundWeaponDetector`), on every 3rd analysed frame, newest frame only, so it never delays person tracking or zone alerts (tested: a 0.5 s model does not slow 20 frames of zone alerts). Defaults: confidence 0.6, `min_hits` 2, `max_missed` 10, interval 3.
+
+Turn it on (staging only): `SPECTRIX_WEAPON_MODEL=<path to the file above> sh live/run.sh deploy live/app.py`; the deploy refuses a file with another SHA-256. Turn it off: deploy again without the variable. **Rollback:** an API older than this change cannot read weapon incidents (no zone, no track), so after any weapon incident exists, roll the API back only to this version or later.
+
+Evaluation scripts and media (not committed): `E:\spectrix-eval` (`scripts/`, `manifest.csv` with each photo's licence, author and source).
+
 ## Ownership: what Hania can take over next
 
 The detector/tracker boundary is `PersonTracker` in [`nigah_worker/detection.py`](nigah_worker/detection.py):

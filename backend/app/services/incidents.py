@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 
 from ..errors import ApiError
 from ..repositories.base import IncidentRepository, InvalidCursor
-from ..schemas.events import IngestResult, VisionEventV1
-from ..schemas.incidents import Incident, IncidentFilters, IncidentList
+from ..schemas.events import IngestResult, VisionEventV1, WeaponEventV2
+from ..schemas.incidents import Incident, IncidentFilters, IncidentList, ReviewOutcome
 
 MAX_EVIDENCE_PER_INCIDENT = 20
 INCIDENT_ID_RE = re.compile(r"^inc_[0-9a-f]{24}$")
@@ -49,12 +49,20 @@ class IncidentService:
         self._skew = timedelta(seconds=max_future_skew_seconds)
         self._clock = clock
 
-    def ingest(self, event: VisionEventV1, owner_id: str | None = None, session_id: str | None = None) -> IngestResult:
+    def ingest(self, event: VisionEventV1 | WeaponEventV2, owner_id: str | None = None, session_id: str | None = None) -> IngestResult:
         return self.ingest_with_incident(event, owner_id, session_id)[0]
 
-    def ingest_with_incident(self, event: VisionEventV1, owner_id: str | None = None, session_id: str | None = None) -> tuple[IngestResult, Incident]:
+    def ingest_with_incident(self, event: VisionEventV1 | WeaponEventV2, owner_id: str | None = None, session_id: str | None = None) -> tuple[IngestResult, Incident]:
         """Like ingest(), and also returns the stored incident (so it can be pushed to dashboards without a re-read).
-        `owner_id` and `session_id` come from the sender's credential (a session ingest token), never from the event."""
+        `owner_id` and `session_id` come from the sender's credential (a session ingest token), never from the event.
+
+        A restricted-zone entry (v1) belongs to a zone and a tracked person. A possible weapon (v2) belongs to the whole
+        picture: the worker gives every occurrence (the same class seen in about the same place in nearby frames) one
+        idempotency key, so repeated sightings of it merge into one incident instead of raising new alerts."""
+        weapon = isinstance(event, WeaponEventV2)
+        zone_id = None if weapon else event.zone_id
+        track_id = None if weapon else event.track_id
+        weapon_class = event.weapon_class if weapon else None
         now = self._clock()
         occurred = event.occurred_at.astimezone(UTC)
         if occurred > now + self._skew:
@@ -65,14 +73,14 @@ class IncidentService:
         def apply(existing: Incident | None) -> Incident:
             if existing is None:
                 return Incident(
-                    id=incident_id, event_type=event.event_type, camera_id=event.camera_id, zone_id=event.zone_id,
-                    track_id=event.track_id, detection_score=event.detection_score, occurred_at=occurred,
+                    id=incident_id, event_type=event.event_type, camera_id=event.camera_id, zone_id=zone_id,
+                    track_id=track_id, weapon_class=weapon_class, detection_score=event.detection_score, occurred_at=occurred,
                     last_event_at=occurred, event_count=1, first_event_id=str(event.event_id),
                     evidence=[evidence] if evidence else [], created_at=now, updated_at=now,
                     owner_id=owner_id, session_id=session_id,
                 )
-            if existing.owner_id != owner_id or (existing.event_type, existing.camera_id, existing.zone_id, existing.track_id) != (event.event_type, event.camera_id, event.zone_id, event.track_id):
-                raise ApiError(409, "idempotency_key_conflict", "This idempotency_key already belongs to a different camera, zone, track or event type.")
+            if existing.owner_id != owner_id or (existing.event_type, existing.camera_id, existing.zone_id, existing.track_id, existing.weapon_class) != (event.event_type, event.camera_id, zone_id, track_id, weapon_class):
+                raise ApiError(409, "idempotency_key_conflict", "This idempotency_key already belongs to a different camera, zone, track, weapon class or event type.")
             refs = list(existing.evidence)
             if evidence and all(r.uri != evidence.uri for r in refs) and len(refs) < MAX_EVIDENCE_PER_INCIDENT:
                 refs.append(evidence)
@@ -110,6 +118,23 @@ class IncidentService:
         if incident is None:
             raise ApiError(404, "incident_not_found", "Incident not found.")
         return incident
+
+    def review(self, incident_id: str, owner_id: str, user_id: str, outcome: ReviewOutcome) -> Incident:
+        """Record the operator's answer: confirmed (it is what the detector said), false_alert, or uncertain.
+        It changes nothing else: the incident stays open until acknowledged, and nothing is enforced automatically."""
+        if not INCIDENT_ID_RE.match(incident_id):
+            raise ApiError(404, "incident_not_found", "Incident not found.")
+        now = self._clock()
+
+        def mutate(current: Incident) -> Incident:
+            if outcome == "unreviewed":
+                return current.model_copy(update={"review_outcome": "unreviewed", "reviewed_at": None, "reviewed_by": None, "updated_at": now})
+            return current.model_copy(update={"review_outcome": outcome, "reviewed_at": now, "reviewed_by": user_id, "updated_at": now})
+
+        updated = self._repo.update(incident_id, owner_id, mutate)
+        if updated is None:
+            raise ApiError(404, "incident_not_found", "Incident not found.")
+        return updated
 
     def acknowledge(self, incident_id: str, owner_id: str, user_id: str, note: str | None) -> Incident:
         if not INCIDENT_ID_RE.match(incident_id):

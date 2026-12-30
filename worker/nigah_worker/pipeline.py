@@ -13,7 +13,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from .annotate import VideoSink, draw
-from .detection import PersonTracker, TrackedPerson, WeaponDetection
+from .detection import BackgroundWeaponDetector, PersonTracker, TrackedPerson, WeaponDetection, WeaponResult
 from .events import build_event, build_weapon_event, new_session_id
 from .live import detection_payload, snapshot_ref
 from .rules import RestrictedZoneRule, ZoneEntry
@@ -83,14 +83,22 @@ class _WeaponOccurrence:
     weapon_class: str
     box: tuple[float, float, float, float]
     missed: int = 0
+    hits: int = 1
+    alerted: bool = False
 
 
 class _WeaponOccurrences:
-    """Associate nearby same-class detections without using person tracking."""
+    """Associate nearby same-class detections without using person tracking.
 
-    def __init__(self, iou_threshold: float = 0.30, max_missed: int = 2) -> None:
+    An occurrence raises its one event when it has been seen in `min_hits` checks (1: at once, on the first sighting).
+    It ends after `max_missed` checks in a row without it; seen again after that, it is a new occurrence."""
+
+    def __init__(self, iou_threshold: float = 0.30, max_missed: int = 2, min_hits: int = 1) -> None:
+        if min_hits < 1:
+            raise ValueError("min_hits must be at least 1")
         self.iou_threshold = iou_threshold
         self.max_missed = max_missed
+        self.min_hits = min_hits
         self._active: list[_WeaponOccurrence] = []
         self._next_id = 0
 
@@ -131,16 +139,17 @@ class _WeaponOccurrences:
                 active = self._active[best_index]
                 active.box = detection.box
                 active.missed = 0
+                active.hits += 1
                 unmatched.remove(best_index)
             else:
                 self._next_id += 1
-                occurrence_id = f"occurrence-{self._next_id}"
-                self._active.append(
-                    _WeaponOccurrence(
-                        occurrence_id, detection.weapon_class, detection.box
-                    )
+                active = _WeaponOccurrence(
+                    f"occurrence-{self._next_id}", detection.weapon_class, detection.box
                 )
-                new_occurrences.append((detection, occurrence_id))
+                self._active.append(active)
+            if not active.alerted and active.hits >= self.min_hits:
+                active.alerted = True
+                new_occurrences.append((detection, active.occurrence_id))
 
         for index in unmatched:
             self._active[index].missed += 1
@@ -171,13 +180,64 @@ def run_pipeline(
     evidence: EvidenceSink | None = None,
     identity: IdentitySink | None = None,
     weapon_detector=None,
-    weapon_frame_interval: int = 3
+    weapon_frame_interval: int = 3,
+    weapon_min_hits: int = 1,
+    weapon_max_missed: int = 2,
 ) -> RunStats:
+    """`weapon_detector`: None (off); a detector with update(image), run here on every `weapon_frame_interval`-th
+    analysed frame; or a BackgroundWeaponDetector, which checks frames on its own thread so a slow weapon model never
+    delays person tracking or zone alerts. Its results are turned into events here, on the frame they were found in."""
     if weapon_frame_interval < 1:
         raise ValueError("weapon_frame_interval must be at least 1")
     stats = RunStats()
-    weapon_occurrences = _WeaponOccurrences()
+    weapon_occurrences = _WeaponOccurrences(max_missed=weapon_max_missed, min_hits=weapon_min_hits)
     current_weapons: list[WeaponDetection] = []
+    background = isinstance(weapon_detector, BackgroundWeaponDetector)
+
+    def weapon_alerts(image, captured_at, frame_index: int, found: list[WeaponDetection], people_now) -> None:
+        """Turn one finished weapon check into events (one per newly confirmed occurrence), with a snapshot of the
+        frame that was checked."""
+        occurrences = weapon_occurrences.update(found)
+        weapon_snapshot = (
+            draw(
+                image, rule.zones, people_now, rule,
+                "possible weapon", stats.incidents,
+                weapons=found,
+            )
+            if occurrences and evidence is not None
+            else None
+        )
+        for detection, occurrence_id in occurrences:
+            event = build_weapon_event(
+                detection.weapon_class,
+                detection.score,
+                captured_at,
+                camera_id,
+                session_id,
+                occurrence_id,
+            )
+            if evidence is not None:
+                event["evidence"] = snapshot_ref(
+                    camera_id, event["event_id"], captured_at
+                )
+            stats.events.append(event)
+            log.warning(
+                "POSSIBLE WEAPON class=%s score=%.2f frame=%d -> sending %s",
+                detection.weapon_class, detection.score,
+                frame_index, event["event_id"],
+            )
+            if event_log:
+                event_log.write({
+                    "type": "event_emitted",
+                    "frame": frame_index,
+                    "event": event,
+                })
+            publish(event)
+            if evidence is not None and weapon_snapshot is not None:
+                evidence.submit(
+                    camera_id, event["event_id"],
+                    weapon_snapshot, captured_at,
+                )
     sink: VideoSink | None = None
     t0 = time.monotonic()
     last_log = t0
@@ -192,6 +252,8 @@ def run_pipeline(
                 session_id = new_session_id()  # track numbers start again: without this a new person could be merged into an old incident
                 weapon_occurrences.reset()
                 current_weapons = []
+                if background:
+                    weapon_detector.clear()
             if frame.index % frame_stride:
                 continue
             h, w = frame.image.shape[:2]
@@ -233,49 +295,19 @@ def run_pipeline(
                     log.exception("Face evidence failed on this frame; alerts are not affected")
 
             if weapon_detector is not None:
-                if (stats.frames_processed - 1) % weapon_frame_interval == 0:
+                due = (stats.frames_processed - 1) % weapon_frame_interval == 0
+                if background:
+                    # Checks finished since the last frame; people boxes are left out of the snapshot because they
+                    # belong to a newer frame than the one the weapon was found in.
+                    result: WeaponResult
+                    for result in weapon_detector.results():
+                        current_weapons = result.detections
+                        weapon_alerts(result.image, result.captured_at, frame.index, result.detections, [])
+                    if due:
+                        weapon_detector.offer(frame.image, frame.captured_at)
+                elif due:
                     current_weapons = weapon_detector.update(frame.image)
-                    occurrences = weapon_occurrences.update(current_weapons)
-                    weapon_snapshot = (
-                        draw(
-                            frame.image, rule.zones, people, rule,
-                            "weapon alert", stats.incidents,
-                            weapons=current_weapons,
-                        )
-                        if occurrences and evidence is not None
-                        else None
-                    )
-                    for detection, occurrence_id in occurrences:
-                        event = build_weapon_event(
-                            detection.weapon_class,
-                            detection.score,
-                            frame.captured_at,
-                            camera_id,
-                            session_id,
-                            occurrence_id,
-                        )
-                        if evidence is not None:
-                            event["evidence"] = snapshot_ref(
-                                camera_id, event["event_id"], frame.captured_at
-                            )
-                        stats.events.append(event)
-                        log.warning(
-                            "WEAPON class=%s score=%.2f frame=%d -> sending %s",
-                            detection.weapon_class, detection.score,
-                            frame.index, event["event_id"],
-                        )
-                        if event_log:
-                            event_log.write({
-                                "type": "event_emitted",
-                                "frame": frame.index,
-                                "event": event,
-                            })
-                        publish(event)
-                        if evidence is not None and weapon_snapshot is not None:
-                            evidence.submit(
-                                camera_id, event["event_id"],
-                                weapon_snapshot, frame.captured_at,
-                            )
+                    weapon_alerts(frame.image, frame.captured_at, frame.index, current_weapons, people)
 
             # Events are handed to the publisher before preview work.
             preview_due = preview is not None and preview.due()

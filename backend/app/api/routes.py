@@ -57,11 +57,12 @@ from ..schemas.browsers import (
     CameraStop,
     LiveJoin,
 )
-from ..schemas.events import EventType, IngestResult, VisionEventV1
+from ..schemas.events import EventType, IngestResult, VisionEvent
 from ..schemas.incidents import (
     AcknowledgeRequest,
     Incident,
     IncidentFilters,
+    IncidentReviewRequest,
     IncidentList,
     IncidentStatus,
 )
@@ -128,7 +129,7 @@ def health(repo: Annotated[IncidentRepository, Depends(get_repository)]) -> JSON
 
 @v1.post("/events", tags=["worker"], response_model=IngestResult, status_code=201,
          responses={200: {"description": "Duplicate or merged event", "model": IngestResult}})
-def ingest_event(event: VisionEventV1, response: Response, source: Ingest, service: Service, hub: Hub, push: Push, background: BackgroundTasks) -> IngestResult:
+def ingest_event(event: VisionEvent, response: Response, source: Ingest, service: Service, hub: Hub, push: Push, background: BackgroundTasks) -> IngestResult:
     result, incident = service.ingest_with_incident(event, source.owner_id, source.session_id)
     if result.outcome != "created":
         response.status_code = 200
@@ -171,6 +172,12 @@ def acknowledge_incident(
     body: Annotated[AcknowledgeRequest | None, Body()] = None,
 ) -> Incident:
     return service.acknowledge(incident_id, browser.owner_id, principal.uid, body.note if body else None)
+
+
+@v1.post("/incidents/{incident_id}/review", tags=["incidents"], response_model=Incident)
+def review_incident(incident_id: str, body: IncidentReviewRequest, principal: Operator, browser: Browser, service: Service) -> Incident:
+    """The operator's answer for an incident (for a possible weapon: is it one?). Only this browser's incidents."""
+    return service.review(incident_id, browser.owner_id, principal.uid, body.outcome)
 
 
 # ---------------------------------------------------------------- zones

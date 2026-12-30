@@ -15,7 +15,7 @@ import IncidentReviewDialog from "@/components/console/IncidentReviewDialog";
 import { getIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
 import { PREVIEW_CAMERA_ID } from "@/lib/config";
-import { entriesLabel, EVENT_TYPES, eventLabel, matchesSearch, shortId } from "@/lib/incidents";
+import { entriesLabel, EVENT_TYPES, eventLabel, incidentTitle, matchesSearch, shortId } from "@/lib/incidents";
 import { useIdentities } from "@/lib/people";
 import { usePageShortcuts } from "@/lib/shortcuts";
 import { clockPKT, dayPKT, useNow } from "@/lib/time";
@@ -277,7 +277,7 @@ export default function IncidentsPage() {
                     >
                       <td className="relative pl-5!">
                         {inc.status === "new" && <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-full bg-ui-danger" />}
-                        <span className="block text-sm font-medium leading-[17px]">{eventLabel(inc.event_type)}</span>
+                        <span className="block text-sm font-medium leading-[17px]">{incidentTitle(inc)}</span>
                         <span className="mt-1.5 block text-xs leading-4 text-ui-muted xl:hidden">
                           {[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")} / {zoneName(inc.zone_id)}
                         </span>
@@ -323,7 +323,7 @@ export default function IncidentsPage() {
                 <li key={inc.id} data-testid="incident-card">
                   <button type="button" data-review-row onClick={() => setReviewing(inc)} className="relative block w-full rounded-lg bg-ui-panel p-3.5 text-left transition-colors hover:bg-ui-control">
                     {inc.status === "new" && <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-full bg-ui-danger" />}
-                    <span className="block text-sm font-semibold leading-[17px]">{eventLabel(inc.event_type)}</span>
+                    <span className="block text-sm font-semibold leading-[17px]">{incidentTitle(inc)}</span>
                     <span className="mt-3 flex items-start justify-between gap-3">
                       <span className="min-w-0">
                         <span className="block truncate text-[13px] leading-4">{[cameraName(inc.camera_id), cameraCode(inc.camera_id)].filter(Boolean).join(" · ")}</span>

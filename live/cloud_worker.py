@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 from livekit import rtc
 
+from nigah_worker.detection import BackgroundWeaponDetector, OnnxWeaponDetector
 from nigah_worker.faces import FaceEvidenceService
 from nigah_worker.events import new_session_id
 from nigah_worker.live import EvidenceUploader
@@ -37,6 +38,29 @@ from session import camera_of
 
 # Registered People face models (YuNet + SFace), shipped by live/app.py when SPECTRIX_FACE_MODEL_DIR is set at deploy.
 FACE_MODEL_DIR = os.environ.get("FACE_MODEL_DIR", "/models/faces")
+
+
+@dataclass(frozen=True)
+class WeaponSettings:
+    """Possible-weapon alerts (staging feature flag). On only when WEAPON_DETECTION=on and the model file is there:
+    live/app.py sets both when SPECTRIX_WEAPON_MODEL is given at deploy. A possible weapon is an alert for an operator
+    to check, never a finding and never an automatic action."""
+    enabled: bool
+    model: str
+    confidence: float
+    min_hits: int
+    max_missed: int
+    frame_interval: int
+
+    @classmethod
+    def from_env(cls) -> "WeaponSettings":
+        model = os.environ.get("WEAPON_MODEL", "/models/weapon.onnx")
+        on = os.environ.get("WEAPON_DETECTION", "off") == "on" and os.path.isfile(model)
+        return cls(on, model, float(os.environ.get("WEAPON_CONFIDENCE", "0.6")), int(os.environ.get("WEAPON_MIN_HITS", "2")),
+                   int(os.environ.get("WEAPON_MAX_MISSED", "10")), int(os.environ.get("WEAPON_FRAME_INTERVAL", "3")))
+
+
+WEAPONS = WeaponSettings.from_env()
 
 log = logging.getLogger("spectrix_live")
 
@@ -156,6 +180,10 @@ class Camera:
         self.sync: ZoneSync | None = None
         self.preview: PreviewUploader | None = None
         self.faces: FaceEvidenceService | None = None
+        self.weapons: BackgroundWeaponDetector | None = None
+        if worker.weapons.enabled:  # its own thread and CPU model per camera: person tracking never waits for it
+            self.weapons = BackgroundWeaponDetector(OnnxWeaponDetector(worker.weapons.model, confidence=worker.weapons.confidence),
+                                                    name=f"weapons-{camera_id}")
         api = worker.api
         if api:
             self.sync = ZoneSync(ZoneApiClient(api.url, api.key, timeout=70.0), camera_id, Path(api.work_dir) / f"zones-{camera_id}.json",
@@ -222,7 +250,10 @@ class Camera:
         self.opened.add(event["idempotency_key"])
         if not joined:
             self.worker.alerts.append({"event": event, "frame_id": fid, "received": at, "sent": time.time()})
-        log.warning("camera %s: entry in zone %s, track %s, %s", self.id, event["zone_id"], event["track_id"], "added to the open incident" if joined else "new incident")
+        if event["event_type"] == "weapon_detected":
+            log.warning("camera %s: possible %s (score %.2f), %s", self.id, event["weapon_class"], event["detection_score"], "added to the open incident" if joined else "new incident")
+        else:
+            log.warning("camera %s: entry in zone %s, track %s, %s", self.id, event["zone_id"], event["track_id"], "added to the open incident" if joined else "new incident")
         self.worker.send("alert", {"event": event, "joined": joined, "f": fid, "t": ts, "seen": round(at * 1000), "sent": round(time.time() * 1000)}, reliable=True)
 
     def _entry(self, e, alerted: bool) -> None:
@@ -255,7 +286,9 @@ class Camera:
             try:
                 run_pipeline(self.frames(), self.tracker, self.rule, self._publish, self.id, new_session_id(), self.stop,
                              zone_update=self._zones, detections=self, preview=self.preview, evidence=self.worker.evidence, identity=self.faces,
-                             frame_check=self.sync.check_frame if self.sync else None)
+                             frame_check=self.sync.check_frame if self.sync else None,
+                             weapon_detector=self.weapons, weapon_frame_interval=self.worker.weapons.frame_interval,
+                             weapon_min_hits=self.worker.weapons.min_hits, weapon_max_missed=self.worker.weapons.max_missed)
             except Exception as e:  # noqa: BLE001 - shown in the status and retried
                 self.error, self.failures = f"{type(e).__name__}: {e}", self.failures + 1
                 log.exception("camera %s failed; restarting its detection", self.id)
@@ -266,7 +299,7 @@ class Camera:
         with self.cond:
             self.cond.notify()
         self.thread.join(timeout=5)
-        for part in (self.faces, self.preview, self.sync):
+        for part in (self.faces, self.weapons, self.preview, self.sync):
             if part is not None:
                 try:
                     part.close()
@@ -276,11 +309,13 @@ class Camera:
 
 class RoomWorker:
     def __init__(self, detector: SharedDetector, tracker_yaml: str, rule_args: tuple, zones_for, max_fps: float = 30.0,
-                 allowed: frozenset[str] | None = None, api: ApiLink | None = None) -> None:
+                 allowed: frozenset[str] | None = None, api: ApiLink | None = None, weapons: WeaponSettings | None = None) -> None:
         """`allowed`: dashboard camera IDs a device may publish as (None: any identity is its own camera, as in the lab).
-        `api`: send alerts, snapshots and previews to the staging API and read each camera's zones from it."""
+        `api`: send alerts, snapshots and previews to the staging API and read each camera's zones from it.
+        `weapons`: possible-weapon alerts (default: from the environment, off unless the flag and model are there)."""
         self.detector, self.tracker_yaml, self.rule_args, self.zones_for, self.max_fps = detector, tracker_yaml, rule_args, zones_for, max_fps
         self.allowed, self.api = allowed, api
+        self.weapons = weapons or WEAPONS
         self.publisher: EventPublisher | None = None
         self.evidence: EvidenceUploader | None = None
         if api:
@@ -383,7 +418,9 @@ class RoomWorker:
             recent = [t for t in list(c.times)[-200:] if t[2] > now - 5]
             cams[c.id] = {"live": now - c.last_received < 5, "analysed_fps": round(len(recent) / 5, 1), "size": c.size, "error": c.error, "failures": c.failures,
                           "seconds_since_analysed": round(now - c.last_analysed, 1), "received": c.received, "analysed": c.analysed,
-                          "unlabelled": c.unlabelled, "device": c.device, "faces": c.faces.status() if c.faces else None, "zones_loaded": getattr(c, "zones_loaded", True), "zones": [{"id": z.id, "name": z.name, "points": z.points} for z in c.rule.zones]}
+                          "unlabelled": c.unlabelled, "device": c.device, "faces": c.faces.status() if c.faces else None,
+                          "weapons": {"checked": c.weapons.checked, "skipped": c.weapons.skipped, "failures": c.weapons.failures, "last_ms": round(c.weapons.last_seconds * 1000)} if c.weapons else None,
+                          "zones_loaded": getattr(c, "zones_loaded", True), "zones": [{"id": z.id, "name": z.name, "points": z.points} for z in c.rule.zones]}
         return {"cameras": cams, "alerts": len(self.alerts), "connected": self.connected, "at": round(now * 1000)}
 
     async def close(self) -> None:

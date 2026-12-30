@@ -7,9 +7,10 @@ import { EvidenceImage } from "../EvidenceImage";
 import { IncidentStatusBadge, ReviewOutcomeLabel } from "../IncidentBadges";
 import IdentityReview from "../people/IdentityReview";
 import Dialog, { CloseButton } from "./Dialog";
+import WeaponReview from "./WeaponReview";
 import { acknowledgeIncident, toApiError } from "@/lib/api";
 import { cameraCode, cameraName, zoneName } from "@/lib/cameras";
-import { entriesLabel, eventLabel, shortId, snapshots } from "@/lib/incidents";
+import { entriesLabel, incidentTitle, shortId, snapshots } from "@/lib/incidents";
 import { clockPKT, dayPKT } from "@/lib/time";
 import type { Incident } from "@/types/incident";
 
@@ -39,6 +40,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const acknowledged = incident.status === "acknowledged";
+  const weapon = incident.event_type === "weapon_detected";
   const uid = auth.status === "signed-in" ? auth.user.uid : null;
 
   const acknowledge = async (e: React.FormEvent) => {
@@ -58,7 +60,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
     <form onSubmit={acknowledge} className="relative p-5 lg:p-6" data-testid="incident-review">
       <CloseButton onClick={onClose} className="absolute right-3.5 top-3.5" />
       <p className="text-xs font-medium leading-[18px] text-ui-muted">{shortId(incident.id)}</p>
-      <h2 className="mt-3 pr-12 text-[22px] font-semibold leading-8 lg:text-[26px] lg:leading-[38px]">{eventLabel(incident.event_type)}</h2>
+      <h2 className="mt-3 pr-12 text-[22px] font-semibold leading-8 lg:text-[26px] lg:leading-[38px]">{incidentTitle(incident)}</h2>
       <p className="mt-2.5" data-testid="review-status">
         <IncidentStatusBadge status={incident.status} />
       </p>
@@ -84,19 +86,19 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
               ))}
             </div>
           )}
-          <IdentityReview incident={incident} />
+          {weapon ? <WeaponReview incident={incident} onUpdated={onUpdated} /> : <IdentityReview incident={incident} />}
         </div>
 
         <div className="mt-3 lg:mt-0">
           <h3 className="hidden text-lg font-semibold leading-[27px] lg:block">Incident details</h3>
           <dl className="space-y-3 lg:mt-6 lg:space-y-6">
             <Detail label="Camera">{[cameraName(incident.camera_id), cameraCode(incident.camera_id)].filter(Boolean).join(" · ")}</Detail>
-            <Detail label="Zone">{zoneName(incident.zone_id)}</Detail>
+            {!weapon && <Detail label="Zone">{zoneName(incident.zone_id)}</Detail>}
             <Detail label="Occurred · UTC+05:00">
               {dayPKT(incident.occurred_at)} · {clockPKT(incident.occurred_at)}
             </Detail>
             {entriesLabel(incident) && (
-              <Detail label="Entries into the zone">
+              <Detail label={weapon ? "Seen again" : "Entries into the zone"}>
                 {incident.event_count} · last at {clockPKT(incident.last_event_at)}
               </Detail>
             )}
@@ -104,7 +106,7 @@ function Review({ incident, onClose, onUpdated }: Props & { incident: Incident }
           <p className="mt-4 text-xs leading-[18px] text-ui-muted">
             Detection confidence {Math.round(incident.detection_score * 100)}%
             {/* "Unreviewed" says nothing the status badge does not, and read "Awaiting review" beside "Acknowledged". */}
-            {incident.review_outcome !== "unreviewed" && (
+            {!weapon && incident.review_outcome !== "unreviewed" && (
               <>
                 <br />
                 <ReviewOutcomeLabel outcome={incident.review_outcome} />

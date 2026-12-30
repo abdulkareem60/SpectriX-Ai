@@ -108,6 +108,8 @@ class PushService:
         try:
             message = {"kind": "incident", "id": incident.id, "event_type": incident.event_type, "camera_id": incident.camera_id,
                        "zone_id": incident.zone_id, "occurred_at": incident.occurred_at.isoformat()}
+            if incident.weapon_class:  # possible weapons only: the notification says "Possible knife"
+                message["weapon_class"] = incident.weapon_class
             oldest = self._clock() - MAX_AGE
 
             def one(item: tuple[str, StoredSubscription]) -> Outcome:

@@ -1,5 +1,5 @@
 import { cameraName, zoneName } from "../cameras";
-import { eventLabel, shortId, snapshotUri } from "../incidents";
+import { incidentTitle, shortId, snapshotUri } from "../incidents";
 import { identityLabel } from "../people";
 import { type Report, statusLabel } from ".";
 import { type Cell, xlsx } from "./xlsx";
@@ -12,7 +12,7 @@ const COLUMNS: { head: string; width: number; value: (i: Incident) => Cell; note
   { head: "Date and time (UTC+05:00)", width: 27, value: (i) => when(i.occurred_at) },
   { head: "Entries", width: 11, value: (i) => i.event_count },
   { head: "Last entry (UTC+05:00)", width: 27, value: (i) => when(i.last_event_at) },
-  { head: "Event", width: 23, value: (i) => eventLabel(i.event_type) },
+  { head: "Event", width: 23, value: (i) => incidentTitle(i) },
   { head: "Camera", width: 22, value: (i) => cameraName(i.camera_id) },
   { head: "Zone", width: 22, value: (i) => zoneName(i.zone_id) },
   { head: "Status", width: 15, value: (i) => statusLabel(i.status) },

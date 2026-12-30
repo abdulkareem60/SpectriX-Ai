@@ -201,3 +201,91 @@ class OnnxWeaponDetector:
             f"{self._model_path} on CPU "
             f"(conf {self._confidence}, NMS IoU {self._nms_iou})"
         )
+
+
+@dataclass(frozen=True)
+class WeaponResult:
+    """One finished weapon check: the frame it was run on and what was found in it."""
+
+    image: np.ndarray
+    captured_at: object  # datetime of that frame
+    detections: list[WeaponDetection]
+    seconds: float
+
+
+class BackgroundWeaponDetector:
+    """Runs a weapon detector on its own thread so it never holds up person tracking and zone alerts.
+
+    offer() hands over a frame and returns at once. Only the newest frame waits: a frame offered while the detector is
+    still busy replaces the waiting one, which is counted as skipped. results() returns the checks finished since the
+    last call, oldest first. The person pipeline therefore keeps its own pace; a slow detector only checks fewer frames.
+    """
+
+    def __init__(self, detector, name: str = "weapon-detector") -> None:
+        import threading
+
+        self._detector = detector
+        self._cv = threading.Condition()
+        self._waiting: tuple[np.ndarray, object] | None = None
+        self._done: list[WeaponResult] = []
+        self._closed = False
+        self.checked = 0
+        self.skipped = 0
+        self.failures = 0
+        self.last_seconds = 0.0
+        self._thread = threading.Thread(target=self._run, name=name, daemon=True)
+        self._thread.start()
+
+    def offer(self, image: np.ndarray, captured_at) -> None:
+        with self._cv:
+            if self._waiting is not None:
+                self.skipped += 1
+            self._waiting = (image.copy(), captured_at)
+            self._cv.notify()
+
+    def results(self) -> list[WeaponResult]:
+        with self._cv:
+            done, self._done = self._done, []
+        return done
+
+    def clear(self) -> None:
+        """Forget waiting and finished checks (the stream restarted: old frames must not raise new alerts)."""
+        with self._cv:
+            self._waiting = None
+            self._done = []
+
+    def _run(self) -> None:
+        import logging
+        import time
+
+        log = logging.getLogger(__name__)
+        while True:
+            with self._cv:
+                while self._waiting is None and not self._closed:
+                    self._cv.wait()
+                if self._closed:
+                    return
+                image, captured_at = self._waiting
+                self._waiting = None
+            t = time.perf_counter()
+            try:
+                found = self._detector.update(image)
+            except Exception:  # noqa: BLE001 - one bad frame must not stop weapon checks or the pipeline
+                self.failures += 1
+                log.exception("weapon check failed")
+                continue
+            took = time.perf_counter() - t
+            with self._cv:
+                self.checked += 1
+                self.last_seconds = took
+                self._done.append(WeaponResult(image, captured_at, found, took))
+
+    def close(self) -> None:
+        with self._cv:
+            self._closed = True
+            self._cv.notify()
+        self._thread.join(timeout=5)
+
+    def describe(self) -> str:
+        inner = getattr(self._detector, "describe", lambda: type(self._detector).__name__)()
+        return f"{inner}, in the background"
