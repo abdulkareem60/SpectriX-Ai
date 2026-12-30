@@ -13,7 +13,7 @@ TIMINGS = [(stride, start) for stride in (3, 4, 5, 6) for start in range(stride)
 
 
 def gun(x, y, w=100, h=100, score=0.8, kind="gun"):
-    return WeaponDetection(kind, (float(x), float(y), float(x + w), float(y + h)), score)
+    return WeaponDetection(kind, (float(x), float(y), float(x + w), float(y + h)), score, score < 0.6)
 
 
 def alerts(checks, max_missed=10, min_hits=2):
@@ -27,13 +27,17 @@ def pistol(d):
     return "left edge" if x2 < 150 else "middle" if x2 < 620 else "front"
 
 
+@pytest.mark.parametrize("drop", [0, 0.04, 0.06])
 @pytest.mark.parametrize("stride,start", TIMINGS)
-def test_real_footage_gives_one_alert_per_pistol_and_hides_none(stride, start):
-    checks = [[WeaponDetection(c, tuple(b), s) for c, s, *b in row if s >= 0.6] for _, row in FOOTAGE[start::stride]]
+def test_real_footage_gives_one_alert_per_pistol_and_hides_none(stride, start, drop):
+    """`drop`: live video compression lowers the scores a little, so a pistol in view dips below the alert confidence
+    for a second; on staging that gave a second alert for the same pistol (2026-12-30, Modal v11)."""
+    checks = [[WeaponDetection(c, tuple(b), s - drop, s - drop < 0.6) for c, s, *b in row if s - drop >= 0.45]
+              for _, row in FOOTAGE[start::stride]]
     names = [pistol(d) for d in alerts(checks)]
     assert len(names) == len(set(names)), names
     # Every pistol found in two checks in a row must have alerted.
-    seen = [{pistol(d) for d in found} for found in checks]
+    seen = [{pistol(d) for d in found if not d.weak} for found in checks]
     assert set().union(*(a & b for a, b in zip(seen, seen[1:]))) <= set(names)
 
 
@@ -82,3 +86,23 @@ def test_a_gun_that_left_and_came_back_alerts_again():
 
 def test_one_check_with_two_boxes_on_one_gun_is_one_sighting():
     assert alerts([[gun(100, 100), gun(100, 100, 100, 50)]]) == []  # min_hits is 2
+
+
+WEAK = gun(100, 100, score=0.5)
+
+
+def test_weak_boxes_never_alert():
+    assert alerts([[WEAK]] * 20) == []
+    assert alerts([[gun(100, 100)], [WEAK], [WEAK]]) == []  # one clear sighting is still one
+
+
+def test_a_gun_whose_score_dips_for_a_while_is_one_alert():
+    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK]] * 20 + [[gun(100, 100)]] * 3)) == 1
+
+
+def test_something_gun_like_left_behind_does_not_hide_a_return_for_long():
+    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK]] * 31 + [[gun(100, 100)]] * 3)) == 2
+
+
+def test_a_new_gun_beside_a_dipping_one_alerts():
+    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK, gun(150, 100)]] * 3)) == 2

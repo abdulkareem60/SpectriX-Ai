@@ -77,6 +77,8 @@ class WeaponDetection:
     weapon_class: str
     box: tuple[float, float, float, float]
     score: float
+    # Below the alert confidence: never an alert or a sighting, only a sign that a weapon already seen is still there.
+    weak: bool = False
 
 
 class OnnxWeaponDetector:
@@ -85,7 +87,9 @@ class OnnxWeaponDetector:
     The model sees 640x640 pixels, so in a wide camera picture a pistol is only a few pixels. With `tiles`, a check also
     looks at overlapping squares of the picture's full height (or width, if it is upright), one after the other: more
     small weapons are found, but each check takes about four times as long and more ordinary things score high, so it
-    needs a higher `confidence` (measured in worker/README.md, possible weapons)."""
+    needs a higher `confidence` (measured in worker/README.md, possible weapons).
+
+    `weak_confidence`: also return boxes from this score up to `confidence`, marked `weak`."""
 
     CLASS_NAMES = {0: "gun", 3: "knife"}
 
@@ -96,9 +100,12 @@ class OnnxWeaponDetector:
         nms_iou: float = 0.45,
         image_size: int = 640,
         tiles: bool = False,
+        weak_confidence: float | None = None,
     ) -> None:
         if not 0.0 <= confidence <= 1.0:
             raise ValueError("confidence must be between 0 and 1")
+        if weak_confidence is not None and not 0.0 <= weak_confidence <= confidence:
+            raise ValueError("weak_confidence must be between 0 and confidence")
         if not 0.0 <= nms_iou <= 1.0:
             raise ValueError("nms_iou must be between 0 and 1")
         if image_size <= 0:
@@ -108,6 +115,7 @@ class OnnxWeaponDetector:
 
         self._model_path = model
         self._confidence = confidence
+        self._floor = confidence if weak_confidence is None else weak_confidence
         self._nms_iou = nms_iou
         self._image_size = image_size
         self._tiles = tiles
@@ -148,13 +156,14 @@ class OnnxWeaponDetector:
                 continue
             xyxy, conf = boxes[mine], scores[mine]
             xywh = np.concatenate([xyxy[:, :2], xyxy[:, 2:] - xyxy[:, :2]], axis=1)
-            kept = cv2.dnn.NMSBoxes(xywh.tolist(), conf.tolist(), self._confidence, self._nms_iou)
+            kept = cv2.dnn.NMSBoxes(xywh.tolist(), conf.tolist(), self._floor, self._nms_iou)
             for i in np.asarray(kept, dtype=int).reshape(-1):
-                detections.append(WeaponDetection(weapon_class, tuple(float(v) for v in xyxy[i]), float(conf[i])))
+                score = float(conf[i])
+                detections.append(WeaponDetection(weapon_class, tuple(float(v) for v in xyxy[i]), score, score < self._confidence))
         return sorted(detections, key=lambda item: item.score, reverse=True)
 
     def _detect(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """One model run: boxes (x1, y1, x2, y2 in pixels of `image`), scores and class ids at or above `confidence`."""
+        """One model run: boxes (x1, y1, x2, y2 in pixels of `image`), scores and class ids at or above the lowest score kept."""
         import cv2
 
         h, w = image.shape[:2]
@@ -174,7 +183,7 @@ class OnnxWeaponDetector:
         rows = raw[0].T
         classes = rows[:, 4:].argmax(axis=1)
         scores = rows[:, 4:].max(axis=1)
-        keep = (scores >= self._confidence) & np.isin(classes, list(self.CLASS_NAMES))
+        keep = (scores >= self._floor) & np.isin(classes, list(self.CLASS_NAMES))
         rows, classes, scores = rows[keep], classes[keep], scores[keep]
         half = rows[:, 2:4] / 2
         boxes = (np.concatenate([rows[:, :2] - half, rows[:, :2] + half], axis=1) - [pad_x, pad_y, pad_x, pad_y]) / scale

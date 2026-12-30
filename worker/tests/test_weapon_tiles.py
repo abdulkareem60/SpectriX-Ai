@@ -66,3 +66,14 @@ def test_one_weapon_is_one_box_in_picture_coordinates(detector, shape, spot, til
 
 def test_nothing_in_the_picture_is_no_detection(detector):
     assert detector(tiles=True).update(np.zeros((720, 1280, 3), np.uint8)) == []
+
+
+def test_boxes_between_weak_and_alert_confidence_are_marked_weak(monkeypatch):
+    monkeypatch.setitem(sys.modules, "onnxruntime", types.SimpleNamespace(InferenceSession=BrightSpotModel))
+    image = np.zeros((720, 1280, 3), np.uint8)
+    image[300:360, 600:680] = 255  # the stand-in model scores 0.9
+    assert [d.weak for d in OnnxWeaponDetector("m", confidence=0.8, weak_confidence=0.7).update(image)] == [False]
+    assert [d.weak for d in OnnxWeaponDetector("m", confidence=0.95, weak_confidence=0.7).update(image)] == [True]
+    assert OnnxWeaponDetector("m", confidence=0.95).update(image) == []
+    with pytest.raises(ValueError):
+        OnnxWeaponDetector("m", confidence=0.6, weak_confidence=0.7)

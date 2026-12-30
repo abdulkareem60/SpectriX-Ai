@@ -185,3 +185,9 @@ def test_a_failing_check_is_counted_and_checks_continue():
 def test_min_hits_must_be_positive():
     with pytest.raises(ValueError):
         run(Script([]), weapon_min_hits=0)
+
+
+def test_weak_boxes_are_not_drawn_or_alerted():
+    weak = WeaponDetection("knife", (10.0, 10.0, 30.0, 30.0), 0.5, weak=True)
+    ev = Evidence()
+    assert weapon_events(run(Script([[weak]] * 6), weapon_frame_interval=1, evidence=ev)) == [] and ev.items == []

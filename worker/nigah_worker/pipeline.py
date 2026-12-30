@@ -84,6 +84,7 @@ class _WeaponOccurrence:
     weapon_class: str
     box: tuple[float, float, float, float]
     missed: int = 0
+    unsure: int = 0  # checks in a row without a clear (not weak) sighting
     hits: int = 1
     alerted: bool = False
 
@@ -111,7 +112,13 @@ class _WeaponOccurrences:
     the model gives two boxes for one gun (the gun, and the gun with the hand), and a hand or camera moves so fast that
     the boxes of two checks hardly overlap. So nested boxes of similar size count as one, and a box may also match an
     occurrence whose centre is near it. Every box matches at most one occurrence and the closest pairs go first, so two
-    weapons seen in the same check always stay two occurrences."""
+    weapons seen in the same check always stay two occurrences.
+
+    A third way: the score of a gun that stays in view drops below the alert confidence for a second. A `weak` box
+    therefore keeps its occurrence going, but only for UNSURE times `max_missed` checks, so that something gun-like
+    left behind cannot hide the weapon's return for long. A weak box never opens an occurrence or counts as a hit."""
+
+    UNSURE = 3
 
     NESTED = 0.7  # share of the smaller box inside the larger one
     SIMILAR = 0.3  # smaller area / larger area; a small weapon inside a much larger box stays its own weapon
@@ -169,21 +176,28 @@ class _WeaponOccurrences:
         for i, item in enumerate(self._active):
             if i not in seen:
                 item.missed += 1
+                item.unsure += 1
 
         alerts: list[tuple[WeaponDetection, str]] = []
         for j, d in enumerate(detections):
             item = matched.get(j)
+            if d.weak:
+                if item is not None:
+                    item.box, item.missed = d.box, 0
+                    item.unsure += 1
+                continue
             if item is None:
                 self._next_id += 1
                 item = _WeaponOccurrence(f"occurrence-{self._next_id}", d.weapon_class, d.box)
                 self._active.append(item)
             else:
-                item.box, item.missed = d.box, 0
+                item.box, item.missed, item.unsure = d.box, 0, 0
                 item.hits += 1
             if not item.alerted and item.hits >= self.min_hits:
                 item.alerted = True
                 alerts.append((d, item.occurrence_id))
-        self._active = [item for item in self._active if item.missed <= self.max_missed]
+        self._active = [item for item in self._active
+                        if item.missed <= self.max_missed and item.unsure <= self.UNSURE * self.max_missed]
         return alerts
 
 
@@ -226,6 +240,7 @@ def run_pipeline(
         """Turn one finished weapon check into events (one per newly confirmed occurrence), with a snapshot of the
         frame that was checked."""
         occurrences = weapon_occurrences.update(found)
+        found = [d for d in found if not d.weak]
         weapon_snapshot = (
             draw(
                 image, rule.zones, people_now, rule,
@@ -329,13 +344,14 @@ def run_pipeline(
                     # belong to a newer frame than the one the weapon was found in.
                     result: WeaponResult
                     for result in weapon_detector.results():
-                        current_weapons = result.detections
+                        current_weapons = [d for d in result.detections if not d.weak]
                         weapon_alerts(result.image, result.captured_at, frame.index, result.detections, [])
                     if due:
                         weapon_detector.offer(frame.image, frame.captured_at)
                 elif due:
-                    current_weapons = weapon_detector.update(frame.image)
-                    weapon_alerts(frame.image, frame.captured_at, frame.index, current_weapons, people)
+                    checked = weapon_detector.update(frame.image)
+                    current_weapons = [d for d in checked if not d.weak]
+                    weapon_alerts(frame.image, frame.captured_at, frame.index, checked, people)
 
             # Events are handed to the publisher before preview work.
             preview_due = preview is not None and preview.due()

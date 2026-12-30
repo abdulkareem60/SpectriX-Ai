@@ -63,6 +63,8 @@ class WeaponSettings:
 
 
 WEAPONS = WeaponSettings.from_env()
+# A weapon already alerted stays the same incident while its score is at most this far below the alert confidence.
+WEAK_MARGIN = 0.15
 
 log = logging.getLogger("spectrix_live")
 
@@ -185,7 +187,8 @@ class Camera:
         self.weapons: BackgroundWeaponDetector | None = None
         if worker.weapons.enabled:  # its own thread and CPU model per camera: person tracking never waits for it
             self.weapons = BackgroundWeaponDetector(OnnxWeaponDetector(worker.weapons.model, confidence=worker.weapons.confidence,
-                                                                       tiles=worker.weapons.tiles),
+                                                                       tiles=worker.weapons.tiles,
+                                                                       weak_confidence=max(0.0, worker.weapons.confidence - WEAK_MARGIN)),
                                                     name=f"weapons-{camera_id}")
         api = worker.api
         if api:

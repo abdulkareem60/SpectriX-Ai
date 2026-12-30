@@ -52,7 +52,7 @@ assert len(cam.worker.alerts) == 2
 
 # 3. A camera with the flag on gets its own background detector and reports it in the status.
 class FakeOnnx:
-    def __init__(s, model, confidence, tiles): s.model, s.confidence, s.tiles = model, confidence, tiles
+    def __init__(s, model, confidence, tiles, weak_confidence): s.model, s.confidence, s.tiles, s.weak = model, confidence, tiles, weak_confidence
     def update(s, img): return []
 CW.OnnxWeaponDetector = FakeOnnx
 class RW:
@@ -63,6 +63,7 @@ CW.Camera._run = lambda self: self.stop.wait()
 c = CW.Camera(RW(), "cam-staging")
 try:
     assert isinstance(c.weapons, CW.BackgroundWeaponDetector) and c.weapons._detector.confidence == 0.6
+    assert abs(c.weapons._detector.weak - 0.45) < 1e-9
     assert c.weapons._detector.tiles is False  # only with WEAPON_TILES=on
 finally:
     c.close()
