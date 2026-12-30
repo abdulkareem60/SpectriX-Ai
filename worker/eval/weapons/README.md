@@ -22,7 +22,7 @@ public pictures may have been in it; the absolute numbers can be too good, the c
 | Harmless photos that alert | 7% | 6% |
 | Weapons alerted, video | 3/12 | 7/12 |
 | Wrong class at the right place | 3 | 1 |
-| False alerts, 3.7 min weapon-free | 4 | 3 |
+| False alerts, 3.8 min weapon-free | 4 | 3 |
 
 (95% intervals in brackets.) The gain on the tuning set did **not** repeat on the final photos: none of the differences there
 is significant (paired sign test p = 0.51 guns, 0.20 knives, 0.22 harmless). So nothing that runs today was changed.
@@ -53,16 +53,16 @@ error. A box as large as the picture cannot be enlarged, so the second look does
 | Setting | Weapons alerted, video (12) | False alerts, video | Guns, photos | Harmless photos |
 |---|---|---|---|---|
 | Whole picture 0.60 (today) | 3 | 4 | 61% | 7% |
-| Whole picture 0.50 | 5 | 5 * | 71% | 12% |
-| Whole picture 0.50, 3 checks | 3 | 3 * | 71% | 12% |
-| Whole picture 0.70 | 3 | 2 * | 50% | 3% |
-| + tiles at 0.60 / 0.70 / 0.75 | 6 / 5 / 4 | 21 / 13 / 9 * | 76 / 71 / 68% | 15 / 11 / 7% |
-| + a crop per person (1.2x) at 0.60 / 0.70 / 0.75 | 6 / 5 / 3 | 33 / 21 / 17 * | 66 / 64 / 64% | 11 / 9 / 8% |
+| Whole picture 0.50 | 5 | 6 | 71% | 12% |
+| Whole picture 0.50, 3 checks | 3 | 4 | 71% | 12% |
+| Whole picture 0.70 | 3 | 2 | 50% | 3% |
+| + tiles at 0.60 / 0.70 / 0.75 | 6 / 5 / 4 | 23 / 13 / 9 | 76 / 71 / 68% | 15 / 11 / 7% |
+| + a crop per person (1.2x) at 0.60 / 0.70 / 0.75 | 6 / 5 / 3 | 36 / 22 / 17 | 66 / 64 / 64% | 11 / 9 / 8% |
 | Second look, mean 0.60 | 7 | 3 | 68% | 6% |
-| Second look, mean 0.65 / 0.70 | 6 / 5 | 2 / 0 | 67 / 62% | 4 / 4% |
+| Second look, mean 0.65 / 0.70 | 6 / 5 | 2 / 0 | 66 / 61% | 4 / 4% |
 
-\* without the two MEVA clips G506 and G329 (1 minute), which were finished later. Tiles and person crops find more pistols but
-raise 2 to 8 times the false alerts on ordinary CCTV, so they stay off. More confirming checks lose as many weapons as false alerts.
+Tiles and person crops find more pistols but
+raise 2 to 9 times the false alerts on ordinary CCTV, so they stay off. More confirming checks lose as many weapons as false alerts.
 
 ## Remaining failures (final set)
 
