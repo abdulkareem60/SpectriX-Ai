@@ -48,3 +48,16 @@ An alert on ordinary CCTV that turns out to show a real gun is taken out after l
 4. The baseline (ECE Connect T1) runs as it is in production, 0.60, and also with a threshold chosen by rule 3.
 5. Thresholds are committed before the test set is run. The test set is run once per model. Nothing is changed after that.
 6. A model whose licence fails mark 7 is not run on the test set.
+
+## Notes added before the test was opened (2026-12-30; no picture seen, no model run on it)
+
+- **Licence of the handgun clips is contradictory.** The copy used here (Zenodo 15387426, with the authors' EU project) says
+  CC BY 4.0. The first publication (Mendeley Data) and the label files say CC BY-NC 3.0, commercial use only with prior
+  permission. So: internal comparison only, never training, nothing passed on, and the authors must confirm in writing
+  before the clips are used for anything else.
+- The label file of the first clip says 640x480, below the 1280x720 of the use case. Such clips are enlarged into the 1280x720
+  picture like any camera picture and count in full; results are also given per camera.
+- The clips have few actors (names say P1 to P5) and two cameras (C1, C2). Clips are not independent, so the real uncertainty is
+  larger than the 95% bounds say.
+- OWLv2 (Apache-2.0) took 23 s per picture on the laptop processor (busy at the time) and is not run on the test set for that reason;
+  larger text-prompted models were not tried.
