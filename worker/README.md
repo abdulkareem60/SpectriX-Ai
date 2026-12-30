@@ -320,7 +320,7 @@ Used by the GPU worker (`live/cloud_worker.py`) when the YuNet and SFace ONNX fi
 
 `tests/test_tracking_regression.py` replays the **real detector output** around the sample-video occlusion (`tests/fixtures/vtest_occlusion_detections.json`, numbers only, no video) through the real tracker and zone rule. It checks three things: the fixed setup sends one alert per person, the old setup still reproduces the duplicate (so the fixture keeps proving something), and neither change works alone. These tests need Ultralytics and PyTorch; they are skipped with the light `requirements-test.txt` install. CI runs both installs.
 
-## Possible weapons (`OnnxWeaponDetector`, staging flag, **off**)
+## Possible weapons (`OnnxWeaponDetector`, staging flag; **on for staging tests since 2026-12-30**, never production)
 
 Built by Hania (`c86a82c`): a second, independent detector that looks for guns and knives anywhere in the picture and sends a v2 event ([contract](../contracts/vision-event.v2.schema.json)) to `POST /v1/events`. Each occurrence (the same class in about the same place across checks) gets one idempotency key, so one occurrence is one incident. The console shows it as **"Possible gun" / "Possible knife"** with a snapshot and a "Does the snapshot show a weapon?" question; the answer is only recorded (`POST /v1/incidents/{id}/review`), nothing is enforced.
 
@@ -336,7 +336,21 @@ Built by Hania (`c86a82c`): a second, independent detector that looks for guns a
 
 Knives: swords 1/20, kitchen knives 0/3; 15 knife photos were called only "gun". Lookalikes most often alerted: baseball bats, tennis rackets, remotes. On synthetic CCTV-like clips (photos small in a 640x360 frame, noise, JPEG; 20 per group) at **0.6 with 2 confirming checks**: guns 14/20, knives 6/20, lookalikes 1/20, about 0.4 s from the weapon appearing, about 1 incident per occurrence. On 107 s of weapon-free AI-generated industry loops (the website clips) the same setting raised **4 false alerts (about 1 every 30 s; 2 were pallet racks in the warehouse clip called "gun")**; 0.35 with no confirmation raised 24. CPU time 145 ms per photo (p50), 200–280 ms per check with 2–3 cameras sharing a laptop CPU.
 
-**So the flag stays off.** Before turning it on: test real CCTV footage (with and without weapons), get far fewer false alerts, and settle O8.
+**One weapon, one incident** (`_WeaponOccurrences`, 2026-12-30). On staging two or three pistols gave 4 to 6 incidents per scene. Three causes, each with a test in `tests/test_weapon_duplicates.py` on the real detector output (`tests/fixtures/weapon_m9_detections.json`, numbers only): the model boxes one gun twice (gun, gun with hand); a fast hand or camera leaves too little overlap between checks; the score dips below 0.6 for a second. Now nested boxes of similar size are one, a near box keeps the occurrence, and a box down to 0.15 below the alert confidence (`weak`) keeps an alerted occurrence going for at most 20 checks. Two weapons in one check always stay two; a weapon gone for more than 10 checks alerts again. Limit: another gun that takes the same place within about a second (two while weak boxes remain) joins the first incident.
+
+**Threshold and preprocessing compared, 2026-12-30** (new sample, 250 Open Images V7 test photos; right class in the right place; "CCTV size" = the photo 330 px large in a 1280x720 lobby picture; weapon-free = 222 frames, 1 a second, MEVA, website clips and a hand drill):
+
+| Setting | Guns (66), photo / CCTV size | Knives (68), photo / CCTV size | Lookalikes alerted (116), photo / CCTV size | Weapon-free frames with a false box |
+|---|---|---|---|---|
+| **0.60 (in use)** | 47 / 10 | 15 / 1 | 6 / 0 | 3 |
+| 0.50 | 51 / 12 | 19 / 2 | 12 / 2 | 5 |
+| 0.35 | 56 / 14 | 25 / 2 | 25 / 6 | 20 |
+| 0.60 + tiles | 53 / 32 | 21 / 7 | 16 / 4 | 42 |
+| 0.70 + tiles | 50 / 25 | 15 / 6 | 3 / 1 | 7 |
+
+Nothing was changed: every setting that finds more also raises more false alerts on weapon-free video. A pistol the model scores 0.2 to 0.57 (M9 footage, second scene) was still missed: at 0.35 it is found, together with false guns on heads and false knives. `INTER_AREA` and CLAHE did not help. Tiles (`WEAPON_TILES`, off; `SPECTRIX_WEAPON_TILES=on` at deploy) see small guns much better and are the first thing to try on real CCTV footage. The false knife on a yellow and blue title graphic scores 0.77 to 0.80 over the whole picture: no usable threshold removes it, and 7 real close-up guns also fill 90% of the picture, so whole-picture boxes are not rejected.
+
+**Not ready for real use.** Before that: test real CCTV footage (with and without weapons), get far fewer false alerts, and settle O8.
 
 Live GPU worker settings (`live/cloud_worker.py`, `WeaponSettings`): the check runs on its own thread on the CPU (`BackgroundWeaponDetector`), on every 3rd analysed frame, newest frame only, so it never delays person tracking or zone alerts (tested: a 0.5 s model does not slow 20 frames of zone alerts). Defaults: confidence 0.6, `min_hits` 2, `max_missed` 10, interval 3.
 
