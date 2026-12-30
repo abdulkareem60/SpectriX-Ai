@@ -51,13 +51,15 @@ class WeaponSettings:
     min_hits: int
     max_missed: int
     frame_interval: int
+    tiles: bool = False  # also check overlapping parts of the picture, for small weapons (about 4x the work)
 
     @classmethod
     def from_env(cls) -> "WeaponSettings":
         model = os.environ.get("WEAPON_MODEL", "/models/weapon.onnx")
         on = os.environ.get("WEAPON_DETECTION", "off") == "on" and os.path.isfile(model)
         return cls(on, model, float(os.environ.get("WEAPON_CONFIDENCE", "0.6")), int(os.environ.get("WEAPON_MIN_HITS", "2")),
-                   int(os.environ.get("WEAPON_MAX_MISSED", "10")), int(os.environ.get("WEAPON_FRAME_INTERVAL", "3")))
+                   int(os.environ.get("WEAPON_MAX_MISSED", "10")), int(os.environ.get("WEAPON_FRAME_INTERVAL", "3")),
+                   os.environ.get("WEAPON_TILES", "off") == "on")
 
 
 WEAPONS = WeaponSettings.from_env()
@@ -182,7 +184,8 @@ class Camera:
         self.faces: FaceEvidenceService | None = None
         self.weapons: BackgroundWeaponDetector | None = None
         if worker.weapons.enabled:  # its own thread and CPU model per camera: person tracking never waits for it
-            self.weapons = BackgroundWeaponDetector(OnnxWeaponDetector(worker.weapons.model, confidence=worker.weapons.confidence),
+            self.weapons = BackgroundWeaponDetector(OnnxWeaponDetector(worker.weapons.model, confidence=worker.weapons.confidence,
+                                                                       tiles=worker.weapons.tiles),
                                                     name=f"weapons-{camera_id}")
         api = worker.api
         if api:

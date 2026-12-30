@@ -80,7 +80,12 @@ class WeaponDetection:
 
 
 class OnnxWeaponDetector:
-    """Independent CPU ONNX detector for gun and knife classes."""
+    """Independent CPU ONNX detector for gun and knife classes.
+
+    The model sees 640x640 pixels, so in a wide camera picture a pistol is only a few pixels. With `tiles`, a check also
+    looks at overlapping squares of the picture's full height (or width, if it is upright), one after the other: more
+    small weapons are found, but each check takes about four times as long and more ordinary things score high, so it
+    needs a higher `confidence` (measured in worker/README.md, possible weapons)."""
 
     CLASS_NAMES = {0: "gun", 3: "knife"}
 
@@ -90,6 +95,7 @@ class OnnxWeaponDetector:
         confidence: float = 0.40,
         nms_iou: float = 0.45,
         image_size: int = 640,
+        tiles: bool = False,
     ) -> None:
         if not 0.0 <= confidence <= 1.0:
             raise ValueError("confidence must be between 0 and 1")
@@ -104,11 +110,23 @@ class OnnxWeaponDetector:
         self._confidence = confidence
         self._nms_iou = nms_iou
         self._image_size = image_size
+        self._tiles = tiles
         self._session = ort.InferenceSession(
             model, providers=["CPUExecutionProvider"]
         )
         self._input_name = self._session.get_inputs()[0].name
         self._output_name = self._session.get_outputs()[0].name
+
+    @staticmethod
+    def tile_boxes(width: int, height: int) -> list[tuple[int, int, int, int]]:
+        """Squares (x1, y1, x2, y2) as large as the short side, half overlapping, that cover the long side. A nearly
+        square picture gets none: they would show the same as the whole picture."""
+        short, long = min(width, height), max(width, height)
+        if long < 1.15 * short:
+            return []
+        steps = int(np.ceil((long - short) / (short / 2)))
+        starts = [round(i * (long - short) / steps) for i in range(steps + 1)]
+        return [(o, 0, o + short, short) if width >= height else (0, o, short, o + short) for o in starts]
 
     def update(self, frame: np.ndarray) -> list[WeaponDetection]:
         import cv2
@@ -116,90 +134,58 @@ class OnnxWeaponDetector:
         if frame is None or frame.ndim != 3 or frame.shape[2] != 3:
             raise ValueError("frame must be a valid BGR image")
 
-        original_h, original_w = frame.shape[:2]
+        height, width = frame.shape[:2]
+        found = [self._detect(frame)]
+        for x1, y1, x2, y2 in self.tile_boxes(width, height) if self._tiles else []:
+            boxes, scores, classes = self._detect(frame[y1:y2, x1:x2])
+            found.append((boxes + np.array([x1, y1, x1, y1], np.float32), scores, classes))
+        boxes, scores, classes = (np.concatenate(part) for part in zip(*found, strict=True))
+
+        detections: list[WeaponDetection] = []
+        for class_id, weapon_class in self.CLASS_NAMES.items():
+            mine = classes == class_id
+            if not mine.any():
+                continue
+            xyxy, conf = boxes[mine], scores[mine]
+            xywh = np.concatenate([xyxy[:, :2], xyxy[:, 2:] - xyxy[:, :2]], axis=1)
+            kept = cv2.dnn.NMSBoxes(xywh.tolist(), conf.tolist(), self._confidence, self._nms_iou)
+            for i in np.asarray(kept, dtype=int).reshape(-1):
+                detections.append(WeaponDetection(weapon_class, tuple(float(v) for v in xyxy[i]), float(conf[i])))
+        return sorted(detections, key=lambda item: item.score, reverse=True)
+
+    def _detect(self, image: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """One model run: boxes (x1, y1, x2, y2 in pixels of `image`), scores and class ids at or above `confidence`."""
+        import cv2
+
+        h, w = image.shape[:2]
         size = self._image_size
-        scale = min(size / original_w, size / original_h)
-        resized_w = round(original_w * scale)
-        resized_h = round(original_h * scale)
-
-        resized = cv2.resize(frame, (resized_w, resized_h))
-        pad_x = (size - resized_w) // 2
-        pad_y = (size - resized_h) // 2
+        scale = min(size / w, size / h)
+        resized_w, resized_h = round(w * scale), round(h * scale)
+        pad_x, pad_y = (size - resized_w) // 2, (size - resized_h) // 2
         canvas = np.full((size, size, 3), 114, dtype=np.uint8)
-        canvas[pad_y:pad_y + resized_h, pad_x:pad_x + resized_w] = resized
-
+        canvas[pad_y:pad_y + resized_h, pad_x:pad_x + resized_w] = cv2.resize(image, (resized_w, resized_h))
         rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
-        tensor = np.ascontiguousarray(
-            rgb.transpose(2, 0, 1)[None], dtype=np.float32
-        ) / 255.0
+        tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
 
-        raw = self._session.run(
-            [self._output_name], {self._input_name: tensor}
-        )[0]
-
+        raw = self._session.run([self._output_name], {self._input_name: tensor})[0]
         if raw.ndim != 3 or raw.shape[0] != 1 or raw.shape[1] != 8:
             raise ValueError(f"Unexpected weapon model output shape: {raw.shape}")
 
-        predictions = raw[0].T
-        candidates: dict[str, list[tuple[list[float], float]]] = {
-            "gun": [],
-            "knife": [],
-        }
-
-        for row in predictions:
-            class_scores = row[4:]
-            class_id = int(np.argmax(class_scores))
-            score = float(class_scores[class_id])
-
-            weapon_class = self.CLASS_NAMES.get(class_id)
-            if weapon_class is None or score < self._confidence:
-                continue
-
-            center_x, center_y, box_w, box_h = map(float, row[:4])
-            x1 = (center_x - box_w / 2 - pad_x) / scale
-            y1 = (center_y - box_h / 2 - pad_y) / scale
-            x2 = (center_x + box_w / 2 - pad_x) / scale
-            y2 = (center_y + box_h / 2 - pad_y) / scale
-
-            x1 = max(0.0, min(float(original_w), x1))
-            y1 = max(0.0, min(float(original_h), y1))
-            x2 = max(0.0, min(float(original_w), x2))
-            y2 = max(0.0, min(float(original_h), y2))
-
-            if x2 <= x1 or y2 <= y1:
-                continue
-
-            candidates[weapon_class].append(
-                ([x1, y1, x2 - x1, y2 - y1], score)
-            )
-
-        detections: list[WeaponDetection] = []
-        for weapon_class, items in candidates.items():
-            if not items:
-                continue
-
-            boxes = [item[0] for item in items]
-            scores = [item[1] for item in items]
-            kept = cv2.dnn.NMSBoxes(
-                boxes, scores, self._confidence, self._nms_iou
-            )
-
-            for index in np.asarray(kept).reshape(-1):
-                x, y, w, h = boxes[int(index)]
-                detections.append(
-                    WeaponDetection(
-                        weapon_class=weapon_class,
-                        box=(x, y, x + w, y + h),
-                        score=scores[int(index)],
-                    )
-                )
-
-        return sorted(detections, key=lambda item: item.score, reverse=True)
+        rows = raw[0].T
+        classes = rows[:, 4:].argmax(axis=1)
+        scores = rows[:, 4:].max(axis=1)
+        keep = (scores >= self._confidence) & np.isin(classes, list(self.CLASS_NAMES))
+        rows, classes, scores = rows[keep], classes[keep], scores[keep]
+        half = rows[:, 2:4] / 2
+        boxes = (np.concatenate([rows[:, :2] - half, rows[:, :2] + half], axis=1) - [pad_x, pad_y, pad_x, pad_y]) / scale
+        boxes = np.clip(boxes, 0, [w, h, w, h]).astype(np.float32)
+        valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+        return boxes[valid], scores[valid], classes[valid]
 
     def describe(self) -> str:
         return (
             f"{self._model_path} on CPU "
-            f"(conf {self._confidence}, NMS IoU {self._nms_iou})"
+            f"(conf {self._confidence}, NMS IoU {self._nms_iou}{', tiles' if self._tiles else ''})"
         )
 
 

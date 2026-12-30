@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -87,11 +88,34 @@ class _WeaponOccurrence:
     alerted: bool = False
 
 
+Box = tuple[float, float, float, float]
+
+
+def _overlap(a: Box, b: Box) -> tuple[float, float, float]:
+    """(IoU, share of the smaller box that is covered, smaller area / larger area)."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    inter = max(0.0, w) * max(0.0, h)
+    small, large = sorted((max(0.0, x[2] - x[0]) * max(0.0, x[3] - x[1]) for x in (a, b)))
+    if small <= 0:
+        return 0.0, 0.0, 0.0
+    return inter / (small + large - inter), inter / small, small / large
+
+
 class _WeaponOccurrences:
     """Associate nearby same-class detections without using person tracking.
 
     An occurrence raises its one event when it has been seen in `min_hits` checks (1: at once, on the first sighting).
-    It ends after `max_missed` checks in a row without it; seen again after that, it is a new occurrence."""
+    It ends after `max_missed` checks in a row without it; seen again after that, it is a new occurrence.
+
+    One weapon must not become several incidents. Measured on staging footage (2026-12-30), that happened in two ways:
+    the model gives two boxes for one gun (the gun, and the gun with the hand), and a hand or camera moves so fast that
+    the boxes of two checks hardly overlap. So nested boxes of similar size count as one, and a box may also match an
+    occurrence whose centre is near it. Every box matches at most one occurrence and the closest pairs go first, so two
+    weapons seen in the same check always stay two occurrences."""
+
+    NESTED = 0.7  # share of the smaller box inside the larger one
+    SIMILAR = 0.3  # smaller area / larger area; a small weapon inside a much larger box stays its own weapon
+    NEAR = 0.6  # centre distance in box diagonals: boxes this near still touch
 
     def __init__(self, iou_threshold: float = 0.30, max_missed: int = 2, min_hits: int = 1) -> None:
         if min_hits < 1:
@@ -102,62 +126,66 @@ class _WeaponOccurrences:
         self._active: list[_WeaponOccurrence] = []
         self._next_id = 0
 
-    @staticmethod
-    def _iou(a: tuple[float, float, float, float],
-             b: tuple[float, float, float, float]) -> float:
-        x1, y1 = max(a[0], b[0]), max(a[1], b[1])
-        x2, y2 = min(a[2], b[2]), min(a[3], b[3])
-        intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-        area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
-        area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-        union = area_a + area_b - intersection
-        return intersection / union if union > 0 else 0.0
-
     def reset(self) -> None:
         # Keep the counter: reconnects must not reuse an idempotency key.
         self._active.clear()
 
-    def update(
-        self, detections: list[WeaponDetection]
-    ) -> list[tuple[WeaponDetection, str]]:
-        unmatched = set(range(len(self._active)))
-        new_occurrences: list[tuple[WeaponDetection, str]] = []
+    def _one_box_per_weapon(self, detections: list[WeaponDetection]) -> list[WeaponDetection]:
+        kept: list[WeaponDetection] = []
+        for d in sorted(detections, key=lambda d: d.score, reverse=True):
+            if not any(k.weapon_class == d.weapon_class and self._nested(k.box, d.box) for k in kept):
+                kept.append(d)
+        return kept
 
-        for detection in detections:
-            best_index = None
-            best_iou = self.iou_threshold
+    def _nested(self, a: Box, b: Box) -> bool:
+        _, covered, similar = _overlap(a, b)
+        return covered >= self.NESTED and similar >= self.SIMILAR
 
-            for index in unmatched:
-                active = self._active[index]
-                if active.weapon_class != detection.weapon_class:
-                    continue
-                overlap = self._iou(active.box, detection.box)
-                if overlap >= best_iou:
-                    best_index, best_iou = index, overlap
+    def _match(self, a: Box, b: Box) -> float | None:
+        """How well two boxes fit one weapon (higher is better), or None when they do not. Overlap beats nearness."""
+        iou, _, similar = _overlap(a, b)
+        if iou >= self.iou_threshold or self._nested(a, b):
+            return 1.0 + iou
+        diagonal = (math.hypot(a[2] - a[0], a[3] - a[1]) + math.hypot(b[2] - b[0], b[3] - b[1])) / 2
+        distance = math.hypot(a[0] + a[2] - b[0] - b[2], a[1] + a[3] - b[1] - b[3]) / 2
+        if similar >= self.SIMILAR and distance <= self.NEAR * diagonal:
+            return 1.0 - distance / diagonal
+        return None
 
-            if best_index is not None:
-                active = self._active[best_index]
-                active.box = detection.box
-                active.missed = 0
-                active.hits += 1
-                unmatched.remove(best_index)
-            else:
+    def update(self, detections: list[WeaponDetection]) -> list[tuple[WeaponDetection, str]]:
+        detections = self._one_box_per_weapon(detections)
+        pairs = sorted(
+            ((fit, i, j) for i, item in enumerate(self._active) for j, d in enumerate(detections)
+             if item.weapon_class == d.weapon_class and (fit := self._match(item.box, d.box)) is not None),
+            key=lambda p: (-p[0], p[1], p[2]),
+        )
+        matched: dict[int, _WeaponOccurrence] = {}  # detection -> its occurrence
+        seen: set[int] = set()
+        for _, i, j in pairs:
+            if i in seen or j in matched:
+                continue
+            seen.add(i)
+            matched[j] = self._active[i]
+        for i, item in enumerate(self._active):
+            if i not in seen:
+                item.missed += 1
+
+        alerts: list[tuple[WeaponDetection, str]] = []
+        for j, d in enumerate(detections):
+            item = matched.get(j)
+            if item is None:
                 self._next_id += 1
-                active = _WeaponOccurrence(
-                    f"occurrence-{self._next_id}", detection.weapon_class, detection.box
-                )
-                self._active.append(active)
-            if not active.alerted and active.hits >= self.min_hits:
-                active.alerted = True
-                new_occurrences.append((detection, active.occurrence_id))
+                item = _WeaponOccurrence(f"occurrence-{self._next_id}", d.weapon_class, d.box)
+                self._active.append(item)
+            else:
+                item.box, item.missed = d.box, 0
+                item.hits += 1
+            if not item.alerted and item.hits >= self.min_hits:
+                item.alerted = True
+                alerts.append((d, item.occurrence_id))
+        self._active = [item for item in self._active if item.missed <= self.max_missed]
+        return alerts
 
-        for index in unmatched:
-            self._active[index].missed += 1
-
-        self._active = [
-            item for item in self._active if item.missed <= self.max_missed
-        ]
-        return new_occurrences
 
 def run_pipeline(
     frames: Iterable[Frame],

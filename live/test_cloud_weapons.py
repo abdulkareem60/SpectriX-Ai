@@ -22,7 +22,10 @@ with tempfile.NamedTemporaryFile(suffix=".onnx", delete=False) as f:
     f.write(b"x")
 os.environ["WEAPON_MODEL"] = f.name; os.environ["WEAPON_CONFIDENCE"] = "0.7"; os.environ["WEAPON_MIN_HITS"] = "3"
 s = CW.WeaponSettings.from_env()
-assert s.enabled and s.model == f.name and s.confidence == 0.7 and s.min_hits == 3 and s.frame_interval == 3
+assert s.enabled and s.model == f.name and s.confidence == 0.7 and s.min_hits == 3 and s.frame_interval == 3 and s.tiles is False
+os.environ["WEAPON_TILES"] = "on"
+assert CW.WeaponSettings.from_env().tiles is True
+os.environ.pop("WEAPON_TILES")
 os.environ.pop("WEAPON_DETECTION")
 d = CW.WeaponSettings.from_env()
 assert not d.enabled and (d.confidence, d.min_hits, d.max_missed) == (0.7, 3, 10)  # tuning without the flag changes nothing
@@ -49,7 +52,7 @@ assert len(cam.worker.alerts) == 2
 
 # 3. A camera with the flag on gets its own background detector and reports it in the status.
 class FakeOnnx:
-    def __init__(s, model, confidence): s.model, s.confidence = model, confidence
+    def __init__(s, model, confidence, tiles): s.model, s.confidence, s.tiles = model, confidence, tiles
     def update(s, img): return []
 CW.OnnxWeaponDetector = FakeOnnx
 class RW:
@@ -60,6 +63,7 @@ CW.Camera._run = lambda self: self.stop.wait()
 c = CW.Camera(RW(), "cam-staging")
 try:
     assert isinstance(c.weapons, CW.BackgroundWeaponDetector) and c.weapons._detector.confidence == 0.6
+    assert c.weapons._detector.tiles is False  # only with WEAPON_TILES=on
 finally:
     c.close()
 RW.weapons = CW.WeaponSettings(False, "m.onnx", 0.6, 2, 10, 3)
