@@ -112,13 +112,14 @@ class _WeaponOccurrences:
     the model gives two boxes for one gun (the gun, and the gun with the hand), and a hand or camera moves so fast that
     the boxes of two checks hardly overlap. So nested boxes of similar size count as one, and a box may also match an
     occurrence whose centre is near it. Every box matches at most one occurrence and the closest pairs go first, so two
-    weapons seen in the same check always stay two occurrences.
+    weapons seen in the same check always stay two occurrences. A box that is only near, without overlap, keeps the
+    occurrence but does not count as another sighting: false boxes jump around, and must not confirm each other.
 
     A third way: the score of a gun that stays in view drops below the alert confidence for a second. A `weak` box
-    therefore keeps its occurrence going, but only for UNSURE times `max_missed` checks, so that something gun-like
+    therefore keeps an occurrence that has alerted going, but only for UNSURE times `max_missed` checks, so that something gun-like
     left behind cannot hide the weapon's return for long. A weak box never opens an occurrence or counts as a hit."""
 
-    UNSURE = 3
+    UNSURE = 2
 
     NESTED = 0.7  # share of the smaller box inside the larger one
     SIMILAR = 0.3  # smaller area / larger area; a small weapon inside a much larger box stays its own weapon
@@ -163,16 +164,16 @@ class _WeaponOccurrences:
         detections = self._one_box_per_weapon(detections)
         pairs = sorted(
             ((fit, i, j) for i, item in enumerate(self._active) for j, d in enumerate(detections)
-             if item.weapon_class == d.weapon_class and (fit := self._match(item.box, d.box)) is not None),
+             if item.weapon_class == d.weapon_class and (item.alerted or not d.weak) and (fit := self._match(item.box, d.box)) is not None),
             key=lambda p: (-p[0], p[1], p[2]),
         )
-        matched: dict[int, _WeaponOccurrence] = {}  # detection -> its occurrence
+        matched: dict[int, tuple[_WeaponOccurrence, bool]] = {}  # detection -> its occurrence, and do they overlap
         seen: set[int] = set()
-        for _, i, j in pairs:
+        for fit, i, j in pairs:
             if i in seen or j in matched:
                 continue
             seen.add(i)
-            matched[j] = self._active[i]
+            matched[j] = self._active[i], fit >= 1.0
         for i, item in enumerate(self._active):
             if i not in seen:
                 item.missed += 1
@@ -180,7 +181,7 @@ class _WeaponOccurrences:
 
         alerts: list[tuple[WeaponDetection, str]] = []
         for j, d in enumerate(detections):
-            item = matched.get(j)
+            item, overlaps = matched.get(j, (None, False))
             if d.weak:
                 if item is not None:
                     item.box, item.missed = d.box, 0
@@ -192,7 +193,7 @@ class _WeaponOccurrences:
                 self._active.append(item)
             else:
                 item.box, item.missed, item.unsure = d.box, 0, 0
-                item.hits += 1
+                item.hits += overlaps
             if not item.alerted and item.hits >= self.min_hits:
                 item.alerted = True
                 alerts.append((d, item.occurrence_id))

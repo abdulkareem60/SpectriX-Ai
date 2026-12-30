@@ -54,6 +54,16 @@ def test_a_gun_that_moves_fast_is_one_alert():
     assert len(alerts([[a], [a], [b], [c], [c]])) == 1
 
 
+def test_a_false_box_that_jumps_around_does_not_confirm_itself():
+    """Real false knife boxes on a target post (scores up to 0.68 on staging): near each other, hardly overlapping."""
+    a, b = WeaponDetection("knife", (697, 360, 751, 637), 0.65), WeaponDetection("knife", (677, 217, 758, 469), 0.65)
+    assert alerts([[a], [b]]) == []
+
+
+def test_weak_boxes_do_not_help_an_unconfirmed_one():
+    assert alerts([[gun(100, 100)]] + [[WEAK]] * 11 + [[gun(100, 100)]]) == []
+
+
 def test_two_guns_side_by_side_are_two_alerts():
     assert len(alerts([[gun(100, 100), gun(205, 100)]] * 5)) == 2
 
@@ -97,11 +107,11 @@ def test_weak_boxes_never_alert():
 
 
 def test_a_gun_whose_score_dips_for_a_while_is_one_alert():
-    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK]] * 20 + [[gun(100, 100)]] * 3)) == 1
+    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK]] * 15 + [[gun(100, 100)]] * 3)) == 1
 
 
 def test_something_gun_like_left_behind_does_not_hide_a_return_for_long():
-    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK]] * 31 + [[gun(100, 100)]] * 3)) == 2
+    assert len(alerts([[gun(100, 100)]] * 3 + [[WEAK]] * 21 + [[gun(100, 100)]] * 3)) == 2
 
 
 def test_a_new_gun_beside_a_dipping_one_alerts():
