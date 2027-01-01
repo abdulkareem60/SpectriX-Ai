@@ -34,3 +34,21 @@ def api_event_model():
     finally:
         sys.path.remove(str(REPO / "backend"))
     return VisionEventV1
+
+
+@pytest.fixture(scope="session")
+def weapon_event_schema() -> dict:
+    return json.loads(
+        (CONTRACTS / "vision-event.v2.schema.json").read_text(encoding="utf-8")
+    )
+
+
+@pytest.fixture(scope="session")
+def api_weapon_event_model():
+    """The API's v2 weapon event request model."""
+    sys.path.insert(0, str(REPO / "backend"))
+    try:
+        from app.schemas.events import WeaponEventV2
+    finally:
+        sys.path.remove(str(REPO / "backend"))
+    return WeaponEventV2

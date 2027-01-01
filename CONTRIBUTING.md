@@ -96,5 +96,5 @@ A change is done when:
 - contract changes are agreed and reviewed, and mock data matches them;
 - UI changes work in light and dark mode at phone and desktop widths, and show detections as possible until reviewed;
 - docs and `.env.example` files are updated;
-- no secrets, footage or weights are committed;
+- no secrets, footage or weights are committed (only exception: the licensed public clips in `frontend/public/footage/`);
 - the PR is approved by at least one teammate and merged into `main`.

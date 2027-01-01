@@ -38,27 +38,28 @@ class PreviewStore:
         self._max_bytes = max_bytes
         self._max_cameras = max_cameras
         self._lock = threading.Lock()
-        self._latest: dict[str, Preview] = {}
+        self._latest: dict[tuple[str | None, str], Preview] = {}  # (owner_id, camera_id)
 
     @property
     def max_bytes(self) -> int:
         return self._max_bytes
 
-    def put(self, camera_id: str, image: bytes, captured_at: datetime | None) -> Preview:
+    def put(self, camera_id: str, image: bytes, captured_at: datetime | None, owner_id: str | None = None) -> Preview:
+        """Stored for `owner_id` (from the sender's credential). The laptop worker's previews (None) are shown to no one."""
         if len(image) > self._max_bytes:
             raise ApiError(413, "preview_too_large", f"Preview images must be at most {self._max_bytes} bytes.")
         if not looks_like_jpeg(image):
             raise ApiError(422, "invalid_preview", "The preview must be a complete JPEG image.")
         preview = Preview(image, captured_at, datetime.now(UTC), time.monotonic())
         with self._lock:
-            if camera_id not in self._latest and len(self._latest) >= self._max_cameras:
+            if (owner_id, camera_id) not in self._latest and len(self._latest) >= self._max_cameras:
                 raise ApiError(429, "preview_camera_limit", f"Previews are kept for at most {self._max_cameras} cameras.")
-            self._latest[camera_id] = preview
+            self._latest[(owner_id, camera_id)] = preview
         return preview
 
-    def get(self, camera_id: str) -> Preview:
+    def get(self, camera_id: str, owner_id: str) -> Preview:
         with self._lock:
-            preview = self._latest.get(camera_id)
+            preview = self._latest.get((owner_id, camera_id))
         if preview is None:
             raise ApiError(404, "preview_not_available", "No preview has been received for this camera yet.")
         return preview

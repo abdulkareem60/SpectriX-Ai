@@ -1,0 +1,11 @@
+{
+  "schema_version": "2.0",
+  "event_id": "d4a5b6c7-1234-4567-8901-123456789012",
+  "idempotency_key": "cam-demo:session-001:weapon-001",
+  "event_type": "weapon_detected",
+  "camera_id": "cam-demo",
+  "weapon_class": "knife",
+  "occurred_at": "2026-12-24T01:30:00+05:00",
+  "detection_score": 0.91,
+  "evidence": null
+}

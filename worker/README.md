@@ -181,6 +181,10 @@ zone_poll_seconds = 10
 
 Save zones with `PUT /v1/cameras/{camera_id}/zones/{zone_id}` (supervisor or admin; see [contracts/README.md](../contracts/README.md#zone-endpoints)). The event payload is unchanged; recording the zone version on incidents is a planned contract change.
 
+### Shared staging
+
+To run a worker against the team's shared staging API instead of your own, copy `config/staging.example.toml` to `runtime/staging.toml` and set `NIGAHSENSE_API_URL`, your own `NIGAHSENSE_WORKER_KEY` and `NIGAHSENSE_REQUEST_TIMEOUT_SECONDS=70` in `worker/.env`. It uses camera `cam-staging` and `zones_source = "api"`. **Save the starter zone first** (`backend/scripts/put_staging_zone.py`): a worker that starts with no zones saved never alerts, and with the default 10 s timeout it can fail to load zones while the free API host is waking up. The full steps are in [docs/staging.md](../docs/staging.md).
+
 ## Alert rule (`[rule]`)
 
 | Setting | Default | Meaning |
@@ -189,11 +193,15 @@ Save zones with `PUT /v1/cameras/{camera_id}/zones/{zone_id}` (supervisor or adm
 | `min_score` | 0.40 | Frames with lower detector confidence do not count |
 | `exit_frames` | 5 | Frames outside before the person counts as having left |
 | `track_gap_seconds` | 5 | Track forgotten after being unseen this long. Shorter gaps do not re-alert |
-| `reentry_cooldown_seconds` | 30 | The same track re-entering sooner than this does not alert again |
+| `reentry_cooldown_seconds` | 30 | The same tracked person re-entering the zone sooner than this after their alert joins their incident and does not alert again |
 
 A person standing in the zone produces **one** event, not one per frame.
 
-**Known limit:** the rule cannot tell that a *new* track ID is the same person. If the tracker loses someone and gives them a new ID, a second event follows. That is what caused a duplicate alert on the sample video before the detector/tracker change below. Tracking quality, not the rule, is where this is fixed.
+**Different people:** every person opens an incident of their own, also when two enter together or seconds apart.
+
+**Repeated entries:** the same track coming back within `reentry_cooldown_seconds` of the entry that opened its incident joins it. The API counts it (`event_count`) and sends no second notification. The window is never extended, so somebody who keeps going in and out alerts once per window. A new track number that appears inside the zone where one track vanished less than a second before also joins that incident, unless both are then seen together.
+
+**Known limit:** the rule cannot tell that any other *new* track ID is the same person, so somebody who is lost for longer raises a second alert. That is the safe mistake in a restricted area. Tracking quality, not the rule, is where this is improved.
 
 ## Evaluate accuracy (no API or Firestore needed)
 
@@ -240,6 +248,43 @@ What was tried and did **not** remove the duplicate:
 
 **Limits of this evidence.** It rests on 2 short clips from one camera and one occlusion that caused the failure, with 6 people scored in total. It shows that this failure is fixed and nothing broke on the second clip. It does **not** prove general accuracy.
 
+### Hand close to the lens (2026-12-27, YOLO26s at 640 px, CPU)
+
+On the real-phone test, both Camera 2 incidents were a hand held close to the lens, detected as a person at 0.85 and 0.92. The boxes covered 70% and 45% of the frame. The live worker's anchor is the box centre, which landed just inside the zone. Re-running YOLO26s on the two snapshots gave 0.79 and 0.88. Confidence cannot separate these hands from real close-up people (`zidane.jpg` scores 0.90–0.93), so a higher threshold does not fix it.
+
+How it was measured:
+- **Negatives:** each hand snapshot moved slightly for 3 s, which is **simulated motion, not a real hand video**.
+- **Positives:**
+  - 3 real warehouse clips from above;
+  - one corridor crossing;
+  - `zidane.jpg` (two people, cut off by the bottom edge, like at a webcam);
+  - the same image shifted so one person is cut off by the right edge.
+- Every clip ran through the real tracker and rule at live settings.
+- Each clip used a drawn zone, and again a zone covering the whole frame. A rule that only moves the anchor point can hide the problem in one zone and not another.
+- Every warehouse alert was checked by eye: all were real people.
+
+Alerts that opened an incident (drawn zone / whole-frame zone):
+
+| Rule | Hand 1 | Hand 2 | Close people (2) | Close, side-cut (2) | Corridor (1) | Warehouse clips |
+|---|---|---|---|---|---|---|
+| Before: centre, 3 frames | 1 / 1 | 1 / 1 | 2 / 2 | 1 / 2 | 1 / 1 | 3, 3, 3 / 3, 3, 4 |
+| Feet anchor | 0 / **1** | 0 / **1** | **0** / 2 | **0** / 2 | 1 / 1 | same |
+| Centre + 0.5 s inside | 0 / **1** | 0 / **1** | 2 / 2 | 1 / 2 | 1 / 1 | 3, 3, **2** / 3, 3, **3** |
+| Box ≤ 40% of the frame | 0 / 0 | 0 / 0 | **1** / **1** | 1 / 2 | 1 / 1 | same |
+| **Now: box ≤ 60%, and ≤ 30% when cut by the left or right edge** | **0 / 0** | **0 / 0** | 2 / 2 | 1 / 2 | 1 / 1 | same |
+
+Two results in the table need explaining:
+- The feet anchor and the 0.5 s wait only looked like fixes: both hand centres sat on the zone's top edge. With a whole-frame zone, both hands alert again.
+- With the chosen rule, the side-cut close person alerted after 2.5 s, once the box came off the edge, instead of at once.
+
+**Limits:**
+- Two real negative frames, so other hand or object poses can still alert. In particular, a box of 30–60% that touches no side edge is not caught.
+- A person very close to the camera and cut off by a side edge alerts late or not at all.
+- The vtest and PETS clips were not on this machine, so the regression fixture stands in for them.
+- **No real-phone test with a whole person has been done.**
+
+A person-pose check (shoulders and head visible) would be stronger. It needs a pose model download and has not been tested.
+
 **Speed.** On this laptop's CPU, `yolo26s` runs at about 3 fps, slower than a 7–10 fps camera. With a live camera the worker would fall behind and effectively skip frames, which the evaluation shows causes ID switches. For live use, run on a GPU or a faster CPU, or test `--imgsz 480` (about 5.5 fps, still correct on both clips) before relying on it.
 
 ## Event fields
@@ -247,7 +292,7 @@ What was tried and did **not** remove the duplicate:
 | Field | Source |
 |---|---|
 | `event_id` | New UUID per event; reused on every retry |
-| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` … |
+| `idempotency_key` | `<camera_id>:<zone_id>:<session_id>:<track_id>:restricted_zone_entry`. A re-entry after the cooldown adds `.v2`, `.v3` …. The same person entering again within the cooldown reuses their own incident's key; another person never does |
 | `session_id` (inside the key) | Set per worker run, because track IDs restart at every run |
 | `occurred_at` | UTC time of the confirming frame. For files, the run start time plus the position in the video, never in the future. For live sources, the wall clock |
 | `detection_score` | Highest detector confidence during the confirmation frames |
@@ -266,9 +311,52 @@ The tests cover:
 - publisher retries and the outbox;
 - video file errors;
 - a full pipeline run with a scripted tracker;
-- the evaluation scoring.
+- the evaluation scoring;
+- face evidence for Registered People (`nigah_worker/faces.py`, fake face models): only the entering person's own face, best samples first, "people too close" and "no face" outcomes, and no face work unless the API says someone is enrolled.
+
+## Registered People: face evidence (`nigah_worker/faces.py`)
+
+Used by the GPU worker (`live/cloud_worker.py`) when the YuNet and SFace ONNX files are shipped. After an entry alert is published, a separate thread looks for up to 4 s at the top of that person's box, every 0.2 s, and sends up to 3 face templates and one face crop to the API, which decides who it was. Faces that could belong to someone next to them are not used. Nothing here can delay an alert: the pipeline only hands over a frame copy every 0.2 s while an entry is pending (measured 2026-12-27: p50 0.03 ms, max 1.6 ms per frame on the pipeline thread). Results on stock clips are in [requirements §9](../docs/requirements.md#9-registered-person-recognition).
 
 `tests/test_tracking_regression.py` replays the **real detector output** around the sample-video occlusion (`tests/fixtures/vtest_occlusion_detections.json`, numbers only, no video) through the real tracker and zone rule. It checks three things: the fixed setup sends one alert per person, the old setup still reproduces the duplicate (so the fixture keeps proving something), and neither change works alone. These tests need Ultralytics and PyTorch; they are skipped with the light `requirements-test.txt` install. CI runs both installs.
+
+## Possible weapons (`OnnxWeaponDetector`, staging flag; **on for staging tests since 2026-12-30**, never production)
+
+Built by Hania (`c86a82c`): a second, independent detector that looks for guns and knives anywhere in the picture and sends a v2 event ([contract](../contracts/vision-event.v2.schema.json)) to `POST /v1/events`. Each occurrence (the same class in about the same place across checks) gets one idempotency key, so one occurrence is one incident. The console shows it as **"Possible gun" / "Possible knife"** with a snapshot and a "Does the snapshot show a weapon?" question; the answer is only recorded (`POST /v1/incidents/{id}/review`), nothing is enforced.
+
+**Model** (owner's choice, [decisions](../docs/decisions.md) P2): `ECE-Software/connect-t1-weapon-fp32`, `model.onnx` at revision `c7a093b53e59ce25abac9d35aa4fc1122915832f` (file last changed in `f62da8f`), 12,268,102 bytes, SHA-256 `d300e36bb5c1939e0ca0717e7523fcee93d8a4cb502ec407e21f596d26935068` (matches the Hugging Face LFS hash). Never in the repo. Input `images [1,3,640,640]`, output `output0 [1,8,8400]`, classes `0 Gun, 1 explosion, 2 grenade, 3 knife` (only 0 and 3 alert). **Licence conflict:** the card says Apache-2.0, but the file's own metadata says Ultralytics 8.4.171, **AGPL-3.0**, trained on a Kaggle dataset `threat-detection-3849` whose licence could not be found. That joins the open AGPL question (O8).
+
+**Measured 2026-12-30 (CPU, this decoder; Open Images V7 test photos, CC BY 2.0, and synthetic or AI-generated clips; no real camera):**
+
+| Setting | Guns found (130 photos) | Knives found (130) | Lookalike photos alerted (126) |
+|---|---|---|---|
+| 0.35 (card default) | 117 (90%) | 46 (35%) | 33 (26%) |
+| 0.50 | 105 (81%) | 34 (26%) | 18 (14%) |
+| 0.60 | 89 (68%) | 26 (20%) | 11 (9%) |
+
+Knives: swords 1/20, kitchen knives 0/3; 15 knife photos were called only "gun". Lookalikes most often alerted: baseball bats, tennis rackets, remotes. On synthetic CCTV-like clips (photos small in a 640x360 frame, noise, JPEG; 20 per group) at **0.6 with 2 confirming checks**: guns 14/20, knives 6/20, lookalikes 1/20, about 0.4 s from the weapon appearing, about 1 incident per occurrence. On 107 s of weapon-free AI-generated industry loops (the website clips) the same setting raised **4 false alerts (about 1 every 30 s; 2 were pallet racks in the warehouse clip called "gun")**; 0.35 with no confirmation raised 24. CPU time 145 ms per photo (p50), 200–280 ms per check with 2–3 cameras sharing a laptop CPU.
+
+**One weapon, one incident** (`_WeaponOccurrences`, 2026-12-30). On staging two or three pistols gave 4 to 6 incidents per scene. Three causes, each with a test in `tests/test_weapon_duplicates.py` on the real detector output (`tests/fixtures/weapon_m9_detections.json`, numbers only): the model boxes one gun twice (gun, gun with hand); a fast hand or camera leaves too little overlap between checks; the score dips below 0.6 for a second. Now nested boxes of similar size are one, a near box keeps the occurrence, and a box down to 0.15 below the alert confidence (`weak`) keeps an alerted occurrence going for at most 20 checks. Two weapons in one check stay two, unless one box lies mostly inside another of similar size; a weapon gone for more than 10 checks alerts again. Limit: another gun that takes the same place within about a second (two while weak boxes remain) joins the first incident.
+
+**Threshold and preprocessing compared, 2026-12-30** (new sample, 250 Open Images V7 test photos; right class in the right place; "CCTV size" = the photo 330 px large in a 1280x720 lobby picture; weapon-free = 222 frames, 1 a second, MEVA, website clips and a hand drill):
+
+| Setting | Guns (66), photo / CCTV size | Knives (68), photo / CCTV size | Lookalikes alerted (116), photo / CCTV size | Weapon-free frames with a false box |
+|---|---|---|---|---|
+| **0.60 (in use)** | 47 / 10 | 15 / 1 | 6 / 0 | 3 |
+| 0.50 | 51 / 12 | 19 / 2 | 12 / 2 | 5 |
+| 0.35 | 56 / 14 | 25 / 2 | 25 / 6 | 20 |
+| 0.60 + tiles | 53 / 32 | 21 / 7 | 16 / 4 | 42 |
+| 0.70 + tiles | 50 / 25 | 15 / 6 | 3 / 1 | 7 |
+
+Nothing was changed: every setting that finds more also raises more false alerts on weapon-free video. A pistol the model scores 0.2 to 0.57 (M9 footage, second scene) was still missed: at 0.35 it is found, together with false guns on heads and false knives. `INTER_AREA` and CLAHE did not help. Tiles (`WEAPON_TILES`, off; `SPECTRIX_WEAPON_TILES=on` at deploy) see small guns much better and are the first thing to try on real CCTV footage. The false knife on a yellow and blue title graphic scores 0.77 to 0.80 over the whole picture: no usable threshold removes it, and 7 real close-up guns also fill 90% of the picture, so whole-picture boxes are not rejected.
+
+**Not ready for real use.** Before that: test real CCTV footage (with and without weapons), get far fewer false alerts, and settle O8.
+
+Live GPU worker settings (`live/cloud_worker.py`, `WeaponSettings`): the check runs on its own thread on the CPU (`BackgroundWeaponDetector`), on every 3rd analysed frame, newest frame only, so it never delays person tracking or zone alerts (tested: a 0.5 s model does not slow 20 frames of zone alerts). Defaults: confidence 0.6, `min_hits` 2, `max_missed` 10, interval 3.
+
+Turn it on (staging only): `SPECTRIX_WEAPON_MODEL=<path to the file above> sh live/run.sh deploy live/app.py`; the deploy refuses a file with another SHA-256. Turn it off: deploy again without the variable. **Rollback:** an API older than this change cannot read weapon incidents (no zone, no track), so after any weapon incident exists, roll the API back only to this version or later.
+
+Evaluation scripts and media (not committed): `E:\spectrix-eval` (`scripts/`, `manifest.csv` with each photo's licence, author and source).
 
 ## Ownership: what Hania can take over next
 

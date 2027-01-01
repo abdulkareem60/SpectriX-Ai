@@ -51,3 +51,27 @@ def test_ambiguous_person_is_ignored() -> None:
 def test_id_switch_is_counted_from_keyframes() -> None:
     s = score([], tracks_for(ids={f: 3 for f in range(25, 41)}), TRUTH, 768, 576, "bottom_center")
     assert s["id_chains"]["P"] == [1, 3] and s["id_switches"] == 1
+
+def test_skipped_first_keyframe_does_not_wrap_to_last_frame() -> None:
+    tracks = [
+        None,
+        [TrackedPerson(1, (90, 300, 110, 400), 0.9)],
+    ]
+
+    truth = {
+        "frame_tolerance": 15,
+        "match_distance_px": 60,
+        "people": [
+            {
+                "id": "P",
+                "zone_id": "z",
+                "enters_zone": True,
+                "keyframes": [[0, 100, 400]],
+            }
+        ],
+    }
+
+    s = score([], tracks, truth, 768, 576, "bottom_center")
+
+    assert s["keyframes_lost"] == 1
+    assert s["id_chains"]["P"] == []

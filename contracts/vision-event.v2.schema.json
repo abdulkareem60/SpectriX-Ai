@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/abdulkareem60/nigahsense/contracts/vision-event.v2.schema.json",
+  "title": "SpectriX Ai vision event v2",
+  "description": "Weapon detection event sent by the vision worker to POST /v1/events. Contains metadata and an optional evidence reference only, never image or video bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "idempotency_key",
+    "event_type",
+    "camera_id",
+    "weapon_class",
+    "occurred_at",
+    "detection_score"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0"
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9:._-]+$"
+    },
+    "event_type": {
+      "const": "weapon_detected"
+    },
+    "camera_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+    },
+    "weapon_class": {
+      "type": "string",
+      "enum": ["gun", "knife"]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "detection_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Detector confidence for the weapon detection, not a measure of system accuracy."
+    },
+    "evidence": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["kind", "uri"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["snapshot", "clip"]
+        },
+        "uri": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^(gs://|s3://|https://|evidence/)[^\\s]+$"
+        },
+        "captured_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

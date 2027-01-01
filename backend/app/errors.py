@@ -5,7 +5,18 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from google.api_core import exceptions as google_errors
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+STORAGE_LIMIT_MESSAGE = "The database has reached its usage limit. Data can't be read or saved until it resets."
+STORAGE_DOWN_MESSAGE = "The database can't be reached right now."
+
+
+def storage_error(exc: BaseException) -> tuple[str, str]:
+    """(code, message) for a storage failure: a used-up quota is told apart from an outage."""
+    if isinstance(exc, google_errors.ResourceExhausted):
+        return "storage_limit_reached", STORAGE_LIMIT_MESSAGE
+    return "storage_unavailable", STORAGE_DOWN_MESSAGE
 
 
 class ApiError(Exception):
@@ -44,6 +55,13 @@ def install_error_handlers(app: FastAPI) -> None:
         code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
         message = exc.detail if isinstance(exc.detail, str) else "Request failed."
         return JSONResponse(error_body(code, message), status_code=exc.status_code)
+
+    # A Firestore failure (quota used up, outage, timeout) is a 503 the browser can read. Left to the catch-all below it
+    # would be a 500 sent from outside the CORS middleware, which a browser can only report as "can't reach the server".
+    @app.exception_handler(google_errors.GoogleAPIError)
+    async def _storage_error(_: Request, exc: google_errors.GoogleAPIError) -> JSONResponse:
+        code, message = storage_error(exc)
+        return JSONResponse(error_body(code, message), status_code=503, headers={"Retry-After": "300"})
 
     @app.exception_handler(Exception)
     async def _unexpected(_: Request, __: Exception) -> JSONResponse:

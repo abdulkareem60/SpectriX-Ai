@@ -9,7 +9,7 @@ from pydantic import SecretStr
 from app.dependencies import get_preview_store
 from app.services.previews import PreviewStore
 
-from .conftest import ADMIN, OPERATOR, WORKER
+from .conftest import ADMIN, LEGACY_WORKER, OPERATOR, WORKER
 
 CAM = "cam-laptop"
 URL_PUT = f"/v1/worker/cameras/{CAM}/preview"
@@ -55,7 +55,7 @@ def test_only_the_latest_frame_is_kept(client: TestClient) -> None:
 
 def test_age_grows_when_frames_stop(client: TestClient, preview_store: PreviewStore) -> None:
     put(client, jpeg())
-    received = preview_store.get(CAM)
+    received = preview_store.get(CAM, client.owner["a"])
     assert received.age_seconds(now_monotonic=received._received_monotonic + 12.5) == pytest.approx(12.5)
 
 
@@ -80,7 +80,8 @@ def test_reading_needs_an_operator_role_not_the_worker_key(client: TestClient, h
 
 def test_upload_is_refused_when_no_worker_keys_are_configured(client: TestClient, settings) -> None:
     settings.worker_api_keys = SecretStr("")
-    assert put(client, jpeg()).status_code == 503
+    r = client.put(URL_PUT, content=jpeg(), headers={**LEGACY_WORKER, "Content-Type": "image/jpeg"})
+    assert r.status_code == 503
 
 
 def test_wrong_content_type_is_refused(client: TestClient) -> None:

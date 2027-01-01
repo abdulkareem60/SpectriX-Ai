@@ -22,6 +22,17 @@ ui-debug.log
 
 # Media, footage and model weights never go in Git
 *.mp4
+# Exception: the dashboard's five public clips (MEVA, CC BY 4.0; see CREDITS.md there). Never our own footage.
+!frontend/public/footage/loading-dock.mp4
+!frontend/public/footage/east-corridor.mp4
+!frontend/public/footage/staff-parking.mp4
+!frontend/public/footage/main-lobby.mp4
+!frontend/public/footage/south-entrance.mp4
+# Exception: the website hero clip, rendered from licensed Pexels stock (see /credits). Never our own footage.
+!frontend/public/marketing/hero-1280.mp4
+!frontend/public/marketing/hero-mobile.mp4
+# Exception: illustrative website loops generated with Google Flow (see design/website-v1/flow-storyboard.md).
+!frontend/public/marketing/flow-*.mp4
 *.avi
 *.mkv
 *.pt

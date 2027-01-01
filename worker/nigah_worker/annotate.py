@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .detection import TrackedPerson
+from .detection import TrackedPerson, WeaponDetection
 from .rules import RestrictedZoneRule
 from .zones import Zone, anchor_point
 
@@ -16,7 +16,7 @@ TEXT_BG = (20, 20, 20)
 
 
 def draw(frame: np.ndarray, zones: list[Zone], people: list[TrackedPerson], rule: RestrictedZoneRule,
-         status: str, alerts: int) -> np.ndarray:
+         status: str, alerts: int, weapons: list[WeaponDetection] | None = None) -> np.ndarray:
     out = frame.copy()
     h, w = out.shape[:2]
     for z in zones:
@@ -34,6 +34,14 @@ def draw(frame: np.ndarray, zones: list[Zone], people: list[TrackedPerson], rule
         ax, ay = anchor_point(p.box, w, h, rule.anchor)
         cv2.circle(out, (int(ax * w), int(ay * h)), 4, color, -1, cv2.LINE_AA)
         _label(out, f"#{p.track_id} {p.score:.2f}", (x1, max(y1 - 4, 14)), color)
+    for weapon in weapons or []:
+        x1, y1, x2, y2 = (int(v) for v in weapon.box)
+        color = (0, 165, 255)  # BGR orange
+        cv2.rectangle(out, (x1, y1), (x2, y2), color, 2, cv2.LINE_AA)
+        _label(
+            out, f"{weapon.weapon_class.upper()} {weapon.score:.2f}",
+            (x1, max(y1 - 4, 14)), color,
+        )
     _label(out, f"{status} | alerts sent: {alerts} | detections are possible, not confirmed", (8, h - 10), TEXT_BG)
     return out
 

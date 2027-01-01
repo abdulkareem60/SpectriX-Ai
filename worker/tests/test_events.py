@@ -62,3 +62,63 @@ def test_naive_timestamps_are_refused() -> None:
 @pytest.mark.parametrize("score", [-0.1, 1.7])
 def test_score_is_clamped_to_contract_range(score, api_event_model) -> None:
     api_event_model.model_validate(build_event(entry(score=score), "cam-demo-plaza", "s1aaaaaaaa"))
+
+
+def test_joining_entry_reuses_the_open_incident_key_and_track() -> None:
+    """The API merges on the key and refuses (409) a key whose track ID changed, so both must come from the opener."""
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    opened = build_event(ZoneEntry("zone-a", 1, now, 0.9, 1, False, 1, 1), "cam-1", "s1")
+    joined = build_event(ZoneEntry("zone-a", 7, now, 0.8, 1, True, 1, 1), "cam-1", "s1")
+    assert joined["idempotency_key"] == opened["idempotency_key"] and joined["track_id"] == 1
+    assert joined["event_id"] != opened["event_id"]
+from nigah_worker.events import build_weapon_event
+
+
+@pytest.mark.parametrize("weapon_class", ["gun", "knife"])
+def test_weapon_payload_matches_contract_and_api_model(
+    weapon_class, weapon_event_schema, api_weapon_event_model
+) -> None:
+    ev = build_weapon_event(
+        weapon_class, 0.91, datetime(2026, 11, 11, 11, 18, 5, tzinfo=PKT),
+        "cam-demo-plaza", "s20261111061700ab12", "occ-001",
+    )
+    jsonschema.Draft202012Validator(
+        weapon_event_schema, format_checker=jsonschema.FormatChecker()
+    ).validate(ev)
+    parsed = api_weapon_event_model.model_validate(ev)
+    assert parsed.weapon_class == weapon_class
+    assert parsed.event_type == "weapon_detected"
+    assert parsed.schema_version == "2.0"
+
+
+def test_weapon_event_idempotency_is_stable_but_event_id_is_unique() -> None:
+    args = ("gun", 0.91, datetime(2026, 11, 11, 11, 18, 5, tzinfo=PKT),
+            "cam-demo-plaza", "s20261111061700ab12", "occ-001")
+    first = build_weapon_event(*args)
+    second = build_weapon_event(*args)
+    assert first["idempotency_key"] == second["idempotency_key"]
+    assert first["event_id"] != second["event_id"]
+
+
+def test_weapon_event_score_is_clamped() -> None:
+    ev = build_weapon_event(
+        "knife", 1.7, datetime(2026, 11, 11, 11, 18, 5, tzinfo=PKT),
+        "cam-demo-plaza", "s20261111061700ab12", "occ-002",
+    )
+    assert ev["detection_score"] == 1.0
+
+
+def test_weapon_event_rejects_unsupported_class() -> None:
+    with pytest.raises(ValueError, match="weapon_class"):
+        build_weapon_event(
+            "rifle", 0.9, datetime(2026, 11, 11, 11, 18, 5, tzinfo=PKT),
+            "cam-demo-plaza", "s20261111061700ab12", "occ-003",
+        )
+
+
+def test_weapon_event_rejects_naive_timestamp() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        build_weapon_event(
+            "gun", 0.9, datetime(2026, 11, 11, 11, 18, 5),
+            "cam-demo-plaza", "s20261111061700ab12", "occ-004",
+        )

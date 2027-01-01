@@ -36,27 +36,32 @@ function applyTheme(dark: boolean) {
   }
 }
 
-export default function ThemeToggle() {
-  const isDark = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+export function setTheme(dark: boolean) {
+  try {
+    window.localStorage.setItem("spectrix-theme", dark ? "dark" : "light");
+  } catch { /* ignore */ }
+  notify();
+}
 
+/** The saved theme. Also applies it, so any page that uses this hook shows the right one. */
+export function useIsDark(): boolean {
+  const isDark = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   useEffect(() => {
     applyTheme(isDark);
   }, [isDark]);
+  return isDark;
+}
 
-  const toggle = () => {
-    const next = !isDark;
-    try {
-      window.localStorage.setItem("spectrix-theme", next ? "dark" : "light");
-    } catch { /* ignore */ }
-    notify();
-  };
+export default function ThemeToggle() {
+  const isDark = useIsDark();
+  const toggle = () => setTheme(!isDark);
 
   return (
     <button
       type="button"
       onClick={toggle}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      className="flex items-center justify-center w-8 h-8 rounded-lg
+      className="flex items-center justify-center size-11 rounded-lg
                  bg-slate-100 dark:bg-slate-800/80
                  border border-slate-300 dark:border-slate-700
                  text-slate-600 dark:text-slate-300

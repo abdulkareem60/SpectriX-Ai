@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>SpectriX Ai Phase 0 trial</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1116;--panel:#151c23;--line:#2a343e;--text:#e8eef3;--dim:#9fb0bf;--go:#2f9e6e;--stop:#c4473f;--warn:#e0a63a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:16px}h1{font-size:20px;margin:0 0 4px}p{margin:4px 0}.dim{color:var(--dim);font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+button,input,select{font:inherit;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+button{cursor:pointer}button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{background:var(--stop);border-color:var(--stop);color:#fff}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #6cb6ff;outline-offset:2px}
+#state{padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px}
+.tile{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}.stage{position:relative;background:#000}
+.stage video{display:block;width:100%}.stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cap{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;flex-wrap:wrap}.nums{padding:0 10px 10px;font:13px/1.5 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap}
+#alerts div{padding:6px 10px;border-left:3px solid var(--warn);background:var(--panel);margin:6px 0}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>SpectriX Ai Phase 0 trial</h1><p class="dim">Test page only. Live video is not recorded. It is separate from the staging website.</p>
+<form id="join" class="row"><input id="name" required maxlength="20" pattern="[A-Za-z][A-Za-z0-9 \-]*" placeholder="Your name" aria-label="Your name" autocomplete="off">
+<input id="code" required type="password" placeholder="Team code" aria-label="Team code" autocomplete="off"><button class="go">Join</button></form>
+<div id="panel" hidden><div id="state" role="status">Connecting…</div>
+<div class="row"><select id="cam" aria-label="Camera"><option value="user">Front or laptop camera</option><option value="environment">Back camera (phone)</option></select>
+<button id="share">Share my camera</button><button id="start" class="go">Start monitoring</button><button id="stop" class="stop" disabled>Stop monitoring</button></div>
+<div id="note" class="dim" role="status"></div><div id="alerts" aria-live="polite"></div><div id="tiles"></div></div>
+</main><script src="app.js"></script></body></html>

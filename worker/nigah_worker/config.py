@@ -31,27 +31,29 @@ class CameraConfig(_Strict):
 
 
 class SourceConfig(_Strict):
-    type: Literal["file", "webcam", "rtsp"] = "file"
+    type: Literal["file", "webcam", "rtsp", "http"] = "file"
     # file
     path: str | None = None
-    realtime: bool = True  # pace file playback to its frame rate, like a live camera
+    realtime: bool = True
     loop: bool = False
     # webcam
     device_index: int = Field(default=0, ge=0)
-    # rtsp: the URL (often containing a password) is read from this environment variable, never from the file
+    # Network camera URL is read from this environment variable, never from the TOML file.
     url_env: str = "NIGAHSENSE_RTSP_URL"
-    # webcam/rtsp reconnect policy
+    # webcam/network source reconnect policy
     reconnect_initial_seconds: float = Field(default=1.0, gt=0)
     reconnect_max_seconds: float = Field(default=30.0, gt=0)
     max_reconnect_attempts: int = Field(default=0, ge=0, description="0 = keep trying until stopped")
     max_consecutive_read_failures: int = Field(default=25, ge=1)
+    # webcam/rtsp: read the camera on its own thread and analyse the newest frame each time, so a backlog can never
+    # build up when detection is slower than the camera. Set false only to reproduce the old in-order reading.
+    latest_frame_only: bool = True
 
     @model_validator(mode="after")
     def _needs_path(self) -> "SourceConfig":
         if self.type == "file" and not self.path:
             raise ValueError("source.path is required when source.type = 'file'")
         return self
-
 
 class DetectorConfig(_Strict):
     model: str = "models/yolo26s.pt"
@@ -61,6 +63,22 @@ class DetectorConfig(_Strict):
     image_size: int = Field(default=640, ge=160, le=1920)
     tracker: str = "config/trackers/bytetrack-nigah.yaml"  # ByteTrack, fuse_score off (see that file)
     frame_stride: int = Field(default=1, ge=1, description="Process every Nth frame")
+    # "modal": run detection on a Modal T4 GPU. Opt in: it sends the analysed camera frames to Modal and costs money.
+    backend: Literal["local", "modal"] = "local"
+    remote_max_fps: float = Field(default=15.0, gt=0, le=30)
+    remote_in_flight: int = Field(default=4, ge=1, le=8)
+    remote_jpeg_quality: int = Field(default=90, ge=50, le=100)
+    remote_max_minutes: float = Field(default=15.0, gt=0, le=60)  # the worker stops then, so a forgotten run cannot use up credits
+    remote_regions: list[str] | None = None  # Modal regions for the T4; None uses modal_gpu.REGIONS. A named one such as "ap-southeast" costs more per hour.
+
+
+class WeaponDetectorConfig(_Strict):
+    enabled: bool = False
+    model: str = "models/weapon_onnx_candidate.onnx"
+    confidence: Unit = 0.40
+    nms_iou: Unit = 0.45
+    image_size: int = Field(default=640, ge=160, le=1920)
+    frame_interval: int = Field(default=3, ge=1)
 
 
 class ZoneConfig(_Strict):
@@ -77,6 +95,8 @@ class RuleConfig(_Strict):
     track_gap_seconds: float = Field(default=5.0, ge=0)
     reentry_cooldown_seconds: float = Field(default=30.0, ge=0)
     anchor: Literal["bottom_center", "center"] = "bottom_center"
+    max_box_area: Unit | None = 0.60  # ignore boxes larger than this share of the frame (a hand on the lens)
+    side_cut_area: Unit | None = 0.30  # ... or larger than this and cut off by the left or right edge
 
 
 class PreviewConfig(_Strict):
@@ -86,6 +106,21 @@ class PreviewConfig(_Strict):
     interval_seconds: float = Field(default=1.0, ge=0.2, le=60.0)
     max_width: int = Field(default=640, ge=160, le=1920)
     jpeg_quality: int = Field(default=70, ge=30, le=95)
+
+
+class LiveConfig(_Strict):
+    """Boxes over the dashboard's live video: send the people found in every analysed frame to the API."""
+
+    send_detections: bool = False
+
+
+class EvidenceConfig(_Strict):
+    """Alert snapshot: the analysed frame that triggered each alert (zone and boxes drawn in), uploaded to the API."""
+
+    enabled: bool = False  # opt in: it sends camera images to the API
+    max_width: int = Field(default=640, ge=160, le=1920)
+    jpeg_quality: int = Field(default=80, ge=30, le=95)
+    save_dir: str | None = "runtime/evidence"  # local copy of every snapshot (Git-ignored); None to keep none
 
 
 class OutputConfig(_Strict):
@@ -100,10 +135,13 @@ class WorkerConfig(_Strict):
     camera: CameraConfig
     source: SourceConfig
     detector: DetectorConfig = DetectorConfig()
+    weapon_detector: WeaponDetectorConfig = WeaponDetectorConfig()
     zones: list[ZoneConfig] = Field(default_factory=list)
     rule: RuleConfig = RuleConfig()
     output: OutputConfig = OutputConfig()
     preview: PreviewConfig = PreviewConfig()
+    live: LiveConfig = LiveConfig()
+    evidence: EvidenceConfig = EvidenceConfig()
 
     @field_validator("zones")
     @classmethod
@@ -129,6 +167,7 @@ class WorkerEnv(BaseSettings):
     nigahsense_worker_key: SecretStr = SecretStr("")
     nigahsense_request_timeout_seconds: float = 10.0
     nigahsense_max_send_attempts: int = 8
+    nigahsense_http_url: str = ""
 
 
 def load_config(path: str | Path) -> WorkerConfig:

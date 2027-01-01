@@ -5,7 +5,8 @@
 export type IncidentStatus = "new" | "acknowledged";
 export type ReviewOutcome = "unreviewed" | "confirmed" | "false_alert" | "uncertain";
 export type EvidenceKind = "snapshot" | "clip";
-export type EventType = "restricted_zone_entry";
+export type EventType = "restricted_zone_entry" | "weapon_detected";
+export type WeaponClass = "gun" | "knife";
 
 export interface Evidence {
   kind: EvidenceKind;
@@ -17,10 +18,13 @@ export interface Incident {
   id: string;
   event_type: EventType;
   camera_id: string;
-  zone_id: string;
-  track_id: number;
+  zone_id: string | null; // restricted-zone entries only
+  track_id: number | null; // restricted-zone entries only
+  weapon_class?: WeaponClass | null; // possible weapons only: what the detector thinks it saw
   status: IncidentStatus;
   review_outcome: ReviewOutcome;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
   detection_score: number;
   occurred_at: string; // RFC 3339 UTC
   last_event_at: string; // RFC 3339 UTC

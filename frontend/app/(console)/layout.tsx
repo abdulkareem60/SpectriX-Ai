@@ -1,6 +1,10 @@
 import AppShell from "@/components/AppShell";
 
-/** Signed-in area: sidebar, header and the operator pages (dashboard, incidents, settings). */
+/** Signed-in area: navigation, header and the operator pages (dashboard, incidents, zones, settings). */
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+  return (
+    <div className="console">
+      <AppShell>{children}</AppShell>
+    </div>
+  );
 }
