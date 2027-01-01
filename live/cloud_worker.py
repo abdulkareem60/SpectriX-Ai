@@ -78,6 +78,15 @@ class ApiLink:
     work_dir: str = "/tmp/spectrix-live"
 
 
+# A phone may send its pictures lying on their side with a note how far to turn them (WebRTC rotation: 1, 2, 3 = 90, 180,
+# 270 degrees clockwise). Browsers turn them before showing them; LiveKit's Python stream only passes the note on.
+TURN = {1: cv2.ROTATE_90_CLOCKWISE, 2: cv2.ROTATE_180, 3: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
+def upright(img: np.ndarray, rotation: int) -> np.ndarray:
+    return cv2.rotate(img, TURN[rotation]) if rotation in TURN else img
+
+
 def to_bgr(fr: rtc.VideoFrame) -> np.ndarray:
     if fr.width % 2 or fr.height % 2:  # a small simulcast copy can have an odd size, which OpenCV's I420 reader rejects
         rgb = fr.convert(rtc.VideoBufferType.RGB24)
@@ -172,7 +181,9 @@ class Camera:
         self.tracker = CameraTracker(worker.detector, worker.tracker_yaml)
         self.received = self.analysed = self.unlabelled = self.failures = 0
         self.last_received = self.last_analysed = time.time()
-        self.size = (0, 0)
+        self.size = (0, 0)  # of the analysed picture, after turning it upright
+        self.rotation = 0  # degrees the device asked for
+        self.noted = (time.time(), 0, 0)  # last summary in the log: when, pictures received and analysed until then
         self.times = deque(maxlen=50_000)  # (device time, received, analysed), all epoch seconds
         self.error: str | None = None
         self.current = None
@@ -209,7 +220,7 @@ class Camera:
         self.received += 1
         self.unlabelled += not ts
         with self.cond:
-            self.newest = (ev.frame, ts, fid, now)
+            self.newest = (ev.frame, ts, fid, now, int(ev.rotation))
             self.cond.notify()
 
     def frames(self):
@@ -224,11 +235,14 @@ class Camera:
                 if self.stop.is_set():
                     return
                 item, self.newest = self.newest, None
-            fr, ts, fid, at = item
+            fr, ts, fid, at, rotation = item
             # step in fixed intervals so the cap does not round down to a slower rate; do not save up unused time
             next_at = max(next_at + 1 / self.worker.max_fps, time.monotonic() - 0.5 / self.worker.max_fps)
-            img = to_bgr(fr)
-            size = (fr.width, fr.height)
+            img = upright(to_bgr(fr), rotation)
+            size = (img.shape[1], img.shape[0])
+            if (size, rotation * 90) != (self.size, self.rotation):
+                log.info("camera %s: picture %dx%d, turned by %d degrees", self.id, *size, rotation * 90)
+                self.rotation = rotation * 90
             # After a gap longer than the rule remembers, or a new picture size, old tracks mean nothing.
             restarted = n > 0 and (at - last_at > self.rule.track_gap_seconds)
             self.size, last_at, n = size, at, n + 1
@@ -243,10 +257,21 @@ class Camera:
         self.analysed += 1
         self.last_analysed = done
         self.times.append((ts / 1e6, at, done))
+        self._note(done, payload["people"])
         self.worker.send("boxes", {"c": self.id, "f": fid, "t": ts, "a": round(done * 1000), "d": round((done - at) * 1000),
                                    "p": [[p["track_id"], *p["box"], p["score"], int(p["in_zone"])] for p in payload["people"]]}, reliable=False)
         if self.record is not None:
             self.record.append((fid, ts, at, done, payload))
+
+    def _note(self, now: float, people: list[dict]) -> None:
+        """Every 5 seconds: what this camera sends and what was seen in the latest picture, to compare cameras afterwards."""
+        since, received, analysed = self.noted
+        if now - since < 5:
+            return
+        self.noted = (now, self.received, self.analysed)
+        log.info("camera %s: %dx%d turned %d, received %.1f and analysed %.1f pictures/s, people %s", self.id, *self.size, self.rotation,
+                 (self.received - received) / (now - since), (self.analysed - analysed) / (now - since),
+                 [{"track": p["track_id"], "score": round(p["score"], 2), "box": [round(v, 3) for v in p["box"]], "zone": bool(p["in_zone"])} for p in people])
 
     def _publish(self, event: dict) -> None:
         ts, fid, at = self.current
@@ -422,7 +447,7 @@ class RoomWorker:
         cams = {}  # "live" needs real pictures: a device that vanishes leaves its LiveKit stream open without ending it
         for c in list(self.cameras.values()):
             recent = [t for t in list(c.times)[-200:] if t[2] > now - 5]
-            cams[c.id] = {"live": now - c.last_received < 5, "analysed_fps": round(len(recent) / 5, 1), "size": c.size, "error": c.error, "failures": c.failures,
+            cams[c.id] = {"live": now - c.last_received < 5, "analysed_fps": round(len(recent) / 5, 1), "size": c.size, "rotation": c.rotation, "error": c.error, "failures": c.failures,
                           "seconds_since_analysed": round(now - c.last_analysed, 1), "received": c.received, "analysed": c.analysed,
                           "unlabelled": c.unlabelled, "device": c.device, "faces": c.faces.status() if c.faces else None,
                           "weapons": {"checked": c.weapons.checked, "skipped": c.weapons.skipped, "failures": c.weapons.failures, "last_ms": round(c.weapons.last_seconds * 1000)} if c.weapons else None,

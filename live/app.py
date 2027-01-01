@@ -74,8 +74,11 @@ store = modal.Dict.from_name(APP_NAME, create_if_missing=True)
               timeout=3900, startup_timeout=300, retries=0)
 def monitor(s: dict) -> dict:
     import asyncio
+    import logging
     import session
     from cloud_worker import ApiLink, RoomWorker, SharedDetector
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("spectrix_live").setLevel(logging.INFO)  # picture size, direction and rate of each camera
     if (store.get("session") or {}).get("id") != s["id"] or time.time() > s["until"]: return {"skipped": True}  # cancelled while starting
     det = SharedDetector("/models/model.pt")
 
